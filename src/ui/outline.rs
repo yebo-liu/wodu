@@ -31,6 +31,8 @@ pub struct Outline {
     ctrl_w: bool,
     /// The first heading on screen.
     offset: usize,
+    /// It was drawn without the text beside it.
+    alone: bool,
     /// Where it was drawn last; empty when it was not.
     area: Rect,
 }
@@ -126,6 +128,15 @@ impl App {
                 let chosen = o.selected;
                 self.goto_outline(chosen);
             }
+            // The text goes there, and the keys stay: for looking through.
+            KeyCode::Char('l') | KeyCode::Right if !ctrl => {
+                let chosen = o.selected;
+                // Alone in a narrow window, it would hide what it shows.
+                if o.alone {
+                    self.leave_outline();
+                }
+                self.show_heading(chosen);
+            }
             KeyCode::Esc => o.focused = false,
             KeyCode::Char('w') if ctrl => o.ctrl_w = true,
             KeyCode::Char('l') if ctrl => o.focused = false,
@@ -157,6 +168,11 @@ impl App {
     /// Go to heading `index`, and back to the text.
     fn goto_outline(&mut self, index: usize) {
         self.leave_outline();
+        self.show_heading(index);
+    }
+
+    /// Move the text to heading `index`.
+    fn show_heading(&mut self, index: usize) {
         let Some(element) = self.tab.outline.get(index).map(|i| i.element_index) else {
             return;
         };
@@ -226,13 +242,14 @@ impl App {
         }
     }
 
-    pub(super) fn draw_outline(&mut self, f: &mut Frame, area: Rect) {
+    pub(super) fn draw_outline(&mut self, f: &mut Frame, area: Rect, alone: bool) {
         let here = self.heading_here();
         let background = self.background;
         let Some(o) = &mut self.tab.outline_bar else {
             return;
         };
         o.area = area;
+        o.alone = alone;
         if area.width == 0 || area.height < 3 {
             return;
         }

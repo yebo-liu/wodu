@@ -102,7 +102,7 @@ fn draw_columns(f: &mut Frame, area: Rect, app: &mut App) {
             app.draw_sidebar(f, bar);
         }
     }
-    app.draw_outline(f, outline);
+    app.draw_outline(f, outline, rest.width == 0);
 }
 
 /// The selected item, drawn reversed while reading: its anchor, or the
@@ -467,7 +467,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Outline",
-        "o opens it on the left: j k choose, Enter go, Esc to the text, o close",
+        "o opens it: j k choose, l show, Enter go, Esc to the text, o close",
     ),
     (
         "Review",

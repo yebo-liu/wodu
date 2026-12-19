@@ -858,6 +858,29 @@ fn the_outline_stands_beside_the_text() {
 }
 
 #[test]
+fn l_shows_a_heading_and_stays_in_the_outline() {
+    let mut s = Screen::with(vec![sections()]);
+    s.keys("ojjjl");
+    assert!(s.text().contains("▶ Detail 1"), "{}", s.text());
+    assert!(s.app.outline_focused() && s.text().contains(" OUTLINE "));
+    // On to the next one from there.
+    s.keys("jl");
+    assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 4);
+    assert!(s.text().contains("■ Part 2"), "{}", s.text());
+    assert!(s.app.outline_focused());
+    // With no room for both, the text takes its place as with Enter.
+    let mut s = Screen::sized(50, 12);
+    let tab = s
+        .app
+        .new_tab(sections(), Figures::default(), Startup::default());
+    s.app.show_in_front(tab);
+    s.draw();
+    s.keys("o");
+    s.keys("jl");
+    assert!(!s.text().contains("Outline") && s.text().contains("more 0.1"));
+}
+
+#[test]
 fn the_outline_passes_on_what_is_not_its_own() {
     let mut s = Screen::with(vec![long("a"), sections()]);
     s.keys("o fh");
