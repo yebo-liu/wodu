@@ -881,6 +881,16 @@ fn l_shows_a_heading_and_stays_in_the_outline() {
 }
 
 #[test]
+fn h_in_the_outline_is_not_help() {
+    let mut s = Screen::with(vec![sections()]);
+    s.keys("ojh");
+    assert!(!s.app.show_help && s.app.outline_focused());
+    assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 1);
+    s.keys("?");
+    assert!(s.app.show_help);
+}
+
+#[test]
 fn the_outline_passes_on_what_is_not_its_own() {
     let mut s = Screen::with(vec![long("a"), sections()]);
     s.keys("o fh");

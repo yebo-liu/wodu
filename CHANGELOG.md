@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wodu claude` opens the last conversation with Claude Code in this folder: each message you sent is a heading with Claude's final answer below it, and the document grows while Claude works. `--list` prints the conversations held here; words of a title, the start of an id or a `.jsonl` file open another; `--pid` opens that of a running Claude Code. Works with `--export` too
 - `l` (or the right arrow) in the outline moves the text to the heading chosen and stays in the outline, to look through a document heading by heading
 
+### Fixed
+- In the outline, `h` no longer opens the help page, and `?` does
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed

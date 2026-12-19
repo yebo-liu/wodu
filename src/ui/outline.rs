@@ -140,7 +140,9 @@ impl App {
             KeyCode::Esc => o.focused = false,
             KeyCode::Char('w') if ctrl => o.ctrl_w = true,
             KeyCode::Char('l') if ctrl => o.focused = false,
-            KeyCode::Char('h') if ctrl => {}
+            // Beside `j` `k` `l` it is a slip, not the plain keys' help.
+            KeyCode::Char('h') if ctrl || self.vim => {}
+            KeyCode::Char('?') if self.vim => self.show_help = true,
             KeyCode::Char('q') => self.tab.outline_bar = None,
             KeyCode::Char(' ' | ':' | '/') if self.vim && !ctrl => {
                 o.focused = false;
