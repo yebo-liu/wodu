@@ -43,7 +43,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/yebo-liu/wodu/rele
 **From source**, with Rust 1.89 or later:
 
 ```bash
-cargo install --git https://github.com/yebo-liu/wodu --locked
+cargo install wodu --locked
 ```
 
 Ready-made binaries are on the [releases page](https://github.com/yebo-liu/wodu/releases). On Linux you also need `libxcb`, for the clipboard.
