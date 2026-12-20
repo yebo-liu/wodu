@@ -160,6 +160,8 @@ pub enum UiToggle {
     Number,
     /// Relative line numbers (`Space u L`).
     RelativeNumber,
+    /// Equations as LaTeX (`Space u e`).
+    Latex,
 }
 
 /// Commands only the leader menu (`Space`) reaches.

@@ -34,6 +34,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 use crate::layout::{BlockKind, DocLayout, TextPos};
+use crate::maths;
 
 /// One place in the document, with what to call it in a list.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,11 +64,6 @@ static CONTINUED: Lazy<Regex> =
 /// What follows the number in an entry of a list of figures: a title, then
 /// a page number.
 static PAGE_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\p{L}.*\s\d+\s*$").unwrap());
-
-/// Nothing but equations and a number: "$E=mc^{2}$ (1)", "(2)", "".
-static EQUATION_LINE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^\s*(?:\$[^$]+\$\s*)*(?:\(\s*[A-Z]?\d+(?:\.\d+)*[a-z]?\s*\))?\s*$").unwrap()
-});
 
 /// What follows the number, if `text` is a caption of `start`'s kind.
 fn caption<'t>(text: &'t str, start: &Regex) -> Option<&'t str> {
@@ -264,11 +260,7 @@ pub fn tables(l: &DocLayout) -> Vec<Target> {
     let tables: Vec<Range<usize>> = runs(l, BlockKind::TableRow, true)
         .into_iter()
         .filter(|rows| figure_row(l, rows).is_none())
-        .filter(|rows| {
-            !rows
-                .clone()
-                .all(|r| EQUATION_LINE.is_match(&l.blocks[r].text))
-        })
+        .filter(|rows| !rows.clone().all(|r| l.blocks[r].equation))
         .collect();
     let mut captions: Vec<Option<usize>> = tables
         .iter()
@@ -316,14 +308,13 @@ pub fn equations(l: &DocLayout) -> Vec<Target> {
     l.blocks
         .iter()
         .enumerate()
-        .filter(|(_, b)| match b.kind {
-            BlockKind::Equation => true,
-            BlockKind::Paragraph => b.text.contains('$') && EQUATION_LINE.is_match(&b.text),
-            _ => false,
-        })
+        .filter(|(_, b)| b.equation && b.kind != BlockKind::TableRow)
         .map(|(b, block)| Target {
             pos: at(b),
-            label: one_line(&block.text),
+            label: match &block.source {
+                Some(latex) => maths::on_one_line(latex),
+                None => one_line(&block.text),
+            },
         })
         .collect()
 }
@@ -562,7 +553,7 @@ mod tests {
         ]);
         assert_eq!(
             labels(&equations(&l)),
-            vec!["E=mc^{2}", "$a^{2}+b^{2}=c^{2}$ (2)"]
+            vec!["E = mc²", "$a^{2}+b^{2}=c^{2}$ (2)"]
         );
     }
 }

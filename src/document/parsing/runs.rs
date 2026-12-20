@@ -345,7 +345,10 @@ impl<'a> RunWalker<'a> {
                     }
                     pieces.push(FormattedRun {
                         text: format!("${}$", math.latex),
-                        formatting: formatting.clone(),
+                        formatting: TextFormatting {
+                            math: true,
+                            ..formatting.clone()
+                        },
                         meta: self.meta(ctx),
                     });
                 }

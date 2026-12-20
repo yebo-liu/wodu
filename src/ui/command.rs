@@ -349,6 +349,7 @@ impl App {
             UiToggle::Color => ("Colour", self.flip("color")),
             UiToggle::SmoothScroll => ("Smooth scrolling", self.flip("smoothscroll")),
             UiToggle::WhichKey => ("Which-key popup", self.flip("whichkey")),
+            UiToggle::Latex => ("Equations as LaTeX", self.flip("latex")),
             UiToggle::Number => ("Line numbers", self.flip("number")),
             UiToggle::RelativeNumber => ("Relative line numbers", self.flip("relativenumber")),
         };
@@ -425,6 +426,7 @@ impl App {
             "color" => self.color,
             "whichkey" => self.which_key,
             "number" => self.number,
+            "latex" => self.latex,
             "relativenumber" => self.relative_number,
             _ => false,
         }
@@ -447,6 +449,10 @@ impl App {
             "relativenumber" => self.relative_number = on,
             "color" => {
                 self.color = on;
+                self.tab.relayout_needed = true;
+            }
+            "latex" => {
+                self.latex = on;
                 self.tab.relayout_needed = true;
             }
             "images" => {

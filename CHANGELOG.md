@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wodu claude` opens the last conversation with Claude Code in this folder: each message you sent is a heading with Claude's final answer below it, and the document grows while Claude works. `--list`, or `Space f i` while reading, chooses from all conversations, this folder's first; words of a title, the start of an id or a `.jsonl` file open another; `--pid` opens that of a running Claude Code. Works with `--export` too
 - `l` (or the right arrow) in the outline moves the text to the heading chosen and stays in the outline, to look through a document heading by heading
 - Pictures in the table cells of a Word document are shown: the panels of a figure beside each other with their captions, or symbols in a legend at their size on the page
+- Equations are drawn, in Word documents and Markdown: `\alpha^2 + \beta^2` is α² + β², and fractions, sums, roots and matrices stand on lines of their own. Copying a drawn equation gives its LaTeX. `Space u e` or `:set latex` shows the LaTeX instead, as before
 
 ### Fixed
 - In the outline, `h` no longer opens the help page, and `?` does
+- Word equations with structures inside each other (a fraction in a fraction, a power of a power) are read right, and matrices, accents, vectors, square brackets and integrals are no longer lost or changed, on screen and in exports
 
 ## [0.3.1] - 2026-12-19
 

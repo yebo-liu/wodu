@@ -4,6 +4,8 @@
 #[path = "table.rs"]
 mod table;
 
+use std::borrow::Cow;
+
 use ratatui::style::{Color, Modifier, Style};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -13,8 +15,12 @@ use super::wrap::{graphemes, plain_graphemes, wrap, Grapheme};
 use super::*;
 use crate::document::{
     CellPicture, DocumentElement, FormattedRun, Frame, ListItem, RevisionKind, TableCell,
-    TableData, TextAlignment, Token,
+    TableData, TextAlignment, TextFormatting, Token,
 };
+use crate::maths::{self, is_equation_line};
+
+/// Before an equation.
+const MATHS: &str = "📐 ";
 
 pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayout {
     let full = width.max(1);
@@ -303,6 +309,8 @@ impl Builder<'_> {
             text,
             lines: start..start,
             para_start,
+            equation: matches!(kind, BlockKind::Equation),
+            source: None,
             hidden: false,
         });
         self.out.blocks.len() - 1
@@ -390,9 +398,11 @@ impl Builder<'_> {
             _ => (Color::Cyan, "    ◦ "),
         };
         let style = self.style(color).add_modifier(Modifier::BOLD);
-        let title = match number {
-            Some(n) => format!("{n} {text}"),
-            None => text.to_string(),
+        let runs = runs.map(|runs| self.read(runs));
+        let title = match (number, &runs) {
+            (Some(n), _) => format!("{n} {text}"),
+            (None, Some(runs)) => text_of(runs),
+            (None, None) => text.to_string(),
         };
         let line = self.out.lines.len();
         let block = self.begin_block(index, BlockKind::Heading(level), title.clone(), true);
@@ -412,7 +422,7 @@ impl Builder<'_> {
                 style = style.bg(self.opts.background.comment());
             }
         }
-        let gs = self.title_graphemes(block, &title, runs, style);
+        let gs = self.title_graphemes(block, &title, runs.as_deref(), style);
         let rest = " ".repeat(marker.width());
         self.wrapped(&gs, block, (marker, style), &rest);
         self.end_block(block);
@@ -432,7 +442,7 @@ impl Builder<'_> {
         &mut self,
         block: usize,
         title: &'t str,
-        runs: Option<&'t Vec<FormattedRun>>,
+        runs: Option<&'t [FormattedRun]>,
         style: Style,
     ) -> Vec<Grapheme<'t>> {
         let Some(runs) = runs else {
@@ -562,8 +572,17 @@ impl Builder<'_> {
 
     fn paragraph(&mut self, index: usize, runs: &[FormattedRun]) {
         self.page_mark(runs);
-        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        let written = text_of(runs);
+        let equation = written.contains('$') && is_equation_line(&written);
+        if equation && self.numbered_equation(index, runs, &written) {
+            return;
+        }
+        let runs = &*self.read(runs);
+        let text = text_of(runs);
+        let source = (equation && text != written).then_some(written);
         let block = self.begin_block(index, BlockKind::Paragraph, text, true);
+        self.out.blocks[block].equation = equation;
+        self.out.blocks[block].source = source;
         if runs.is_empty() {
             // Emptied by the review mode: kept as a block so indices stay put.
             self.end_block(block);
@@ -581,8 +600,8 @@ impl Builder<'_> {
         let mut shown = 0;
         for item in items {
             self.page_mark(&item.runs);
-            let text: String = item.runs.iter().map(|r| r.text.as_str()).collect();
-            let block = self.begin_block(index, BlockKind::ListItem, text, true);
+            let runs = &*self.read(&item.runs);
+            let block = self.begin_block(index, BlockKind::ListItem, text_of(runs), true);
             if item.runs.is_empty() {
                 // Emptied by the review mode: kept as a block so indices stay put.
                 self.end_block(block);
@@ -591,8 +610,8 @@ impl Builder<'_> {
             shown += 1;
             let nest = "  ".repeat(item.level as usize);
             let bullet = format!("{nest}{}", item.bullet(shown, ordered, "• "));
-            self.anchors(block, &item.runs);
-            let gs = graphemes(&item.runs, self.color, self.opts.background);
+            self.anchors(block, runs);
+            let gs = graphemes(runs, self.color, self.opts.background);
             let rest = " ".repeat(bullet.width());
             self.wrapped(&gs, block, (&bullet, bullet_style), &rest);
             self.end_block(block);
@@ -642,16 +661,136 @@ impl Builder<'_> {
         self.blank();
     }
 
-    fn equation(&mut self, index: usize, latex: &str) {
+    /// `runs` as they are read: their maths in symbols, where it can be.
+    pub(super) fn read<'r>(&self, runs: &'r [FormattedRun]) -> Cow<'r, [FormattedRun]> {
+        if self.opts.latex || !runs.iter().any(|r| r.formatting.math) {
+            return Cow::Borrowed(runs);
+        }
+        let mut out = Vec::new();
+        for run in runs {
+            // Two beside each other may have become one run.
+            let latex = run.text.replace("$$", " ");
+            let pieces = match run.formatting.math {
+                true => maths::inside(&latex).and_then(maths::line),
+                false => None,
+            };
+            let Some(pieces) = pieces else {
+                out.push(run.clone());
+                continue;
+            };
+            out.extend(pieces.into_iter().map(|(text, look)| {
+                let mut formatting = run.formatting.clone();
+                formatting.bold |= look.bold;
+                formatting.italic |= look.italic;
+                FormattedRun {
+                    text,
+                    formatting,
+                    meta: run.meta.clone(),
+                }
+            }));
+        }
+        Cow::Owned(out)
+    }
+
+    /// A paragraph that is one equation and its number, when it takes more
+    /// than one line to draw. False when it does not.
+    fn numbered_equation(&mut self, index: usize, runs: &[FormattedRun], written: &str) -> bool {
+        let mut maths = runs.iter().filter(|r| r.formatting.math);
+        let (Some(run), None) = (maths.next(), maths.next()) else {
+            return false;
+        };
+        if self.opts.latex || runs.iter().any(|r| !r.meta.is_empty()) {
+            return false;
+        }
+        let Some(latex) = maths::inside(&run.text) else {
+            return false;
+        };
+        let number = written.rsplit('$').next().unwrap_or("").trim();
+        let Some(drawing) = self.drawn(latex, number).filter(|d| d.rows.len() > 1) else {
+            return false;
+        };
+        self.drawing(index, BlockKind::Paragraph, &drawing, written);
+        true
+    }
+
+    /// `latex` drawn, with `number` after it, where there is room for it.
+    fn drawn(&self, latex: &str, number: &str) -> Option<maths::Drawing> {
+        const APART: &str = "    ";
+        let after = match number {
+            "" => 0,
+            number => APART.width() + number.width(),
+        };
+        let room = (self.width as usize).checked_sub(MATHS.width() + after)?;
+        let mut drawing = maths::draw(latex, room)?;
+        if !number.is_empty() {
+            let row = |r: &Vec<maths::Piece>| r.iter().map(|p| p.0.width()).sum::<usize>();
+            let widest = drawing.rows.iter().map(row).max().unwrap_or(0);
+            let base = &mut drawing.rows[drawing.base];
+            let gap = " ".repeat(widest - row(base));
+            let text = format!("{gap}{APART}{number}");
+            base.push((text, maths::Look::default()));
+        }
+        Some(drawing)
+    }
+
+    /// The lines of an equation, which `source` is the LaTeX of.
+    fn drawing(&mut self, index: usize, kind: BlockKind, drawing: &maths::Drawing, source: &str) {
+        let rows: Vec<String> = drawing
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|p| p.0.as_str()).collect())
+            .collect();
+        let block = self.begin_block(index, kind, rows.join("\n"), true);
+        self.out.blocks[block].equation = true;
+        self.out.blocks[block].source = Some(source.to_string());
         let icon = self.style(Color::Cyan);
-        let style = self
-            .style(self.opts.background.equation())
-            .add_modifier(Modifier::BOLD);
-        let block = self.begin_block(index, BlockKind::Equation, latex.to_string(), true);
-        let gs = plain_graphemes(latex, style);
-        let marker = "📐 ";
-        let rest = " ".repeat(marker.width());
-        self.wrapped(&gs, block, (marker, icon), &rest);
+        let style = self.style(self.opts.background.equation());
+        let mut ch = 0;
+        for (i, row) in drawing.rows.iter().enumerate() {
+            let mut lb = self.line();
+            match i == drawing.base {
+                true => lb.push(MATHS, icon, None),
+                false => lb.push(&" ".repeat(MATHS.width()), icon, None),
+            }
+            for (text, look) in row {
+                lb.push(text, looked(style, *look), Some(ch));
+                ch += text.chars().count();
+            }
+            ch += 1;
+            self.push(lb, LineKind::Text, Some(block));
+        }
+        self.end_block(block);
+        self.blank();
+    }
+
+    fn equation(&mut self, index: usize, latex: &str) {
+        if !self.opts.latex {
+            if let Some(drawing) = self.drawn(latex, "") {
+                return self.drawing(index, BlockKind::Equation, &drawing, latex);
+            }
+        }
+        // Too wide to draw: on as many lines as it takes.
+        let run = FormattedRun {
+            text: format!("${latex}$"),
+            formatting: TextFormatting {
+                math: true,
+                ..TextFormatting::default()
+            },
+            ..FormattedRun::default()
+        };
+        let runs = self.read(std::slice::from_ref(&run));
+        let known = text_of(&runs) != run.text;
+        let mut style = self.style(self.opts.background.equation());
+        let mut text = text_of(&runs);
+        if !known {
+            style = style.add_modifier(Modifier::BOLD);
+            text = latex.to_string();
+        }
+        let block = self.begin_block(index, BlockKind::Equation, text.clone(), true);
+        self.out.blocks[block].source = known.then(|| latex.to_string());
+        let gs = self.title_graphemes(block, &text, known.then_some(&*runs), style);
+        let icon = self.style(Color::Cyan);
+        self.wrapped(&gs, block, (MATHS, icon), &" ".repeat(MATHS.width()));
         self.end_block(block);
         self.blank();
     }
@@ -746,9 +885,13 @@ impl Builder<'_> {
             (_, false) => "▾ ",
         };
         let style = self.style(callout_color(kind)).add_modifier(Modifier::BOLD);
-        let block = self.begin_block(index, BlockKind::Fold, title.to_string(), true);
-        let runs = self.titles.get(&index);
-        let gs = self.title_graphemes(block, title, runs, style);
+        let runs = self.titles.get(&index).map(|runs| self.read(runs));
+        let title = match &runs {
+            Some(runs) => text_of(runs),
+            None => title.to_string(),
+        };
+        let block = self.begin_block(index, BlockKind::Fold, title.clone(), true);
+        let gs = self.title_graphemes(block, &title, runs.as_deref(), style);
         self.wrapped(&gs, block, (marker, style), "  ");
         self.end_block(block);
         if len == 0 {
@@ -784,6 +927,21 @@ impl Builder<'_> {
         self.end_block(block);
         self.blank();
     }
+}
+
+/// `style` with the look of a letter in maths.
+fn looked(mut style: Style, look: maths::Look) -> Style {
+    if look.bold {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    if look.italic {
+        style = style.add_modifier(Modifier::ITALIC);
+    }
+    style
+}
+
+pub(super) fn text_of(runs: &[FormattedRun]) -> String {
+    runs.iter().map(|r| r.text.as_str()).collect()
 }
 
 /// Put `frames` left of a finished line.
@@ -883,7 +1041,7 @@ mod tests {
 mod anchor_tests {
     use super::*;
     use crate::document::{Revision, RunMeta};
-    use crate::layout::test_util::{doc, run};
+    use crate::layout::test_util::*;
 
     fn meta_run(text: &str, meta: RunMeta) -> FormattedRun {
         FormattedRun { meta, ..run(text) }
@@ -902,6 +1060,75 @@ mod anchor_tests {
 
     fn tp(block: usize, ch: usize) -> TextPos {
         TextPos { block, ch }
+    }
+
+    fn math(latex: &str) -> FormattedRun {
+        let mut run = run(&format!("${latex}$"));
+        run.formatting.math = true;
+        run
+    }
+
+    fn shown(l: &DocLayout) -> Vec<String> {
+        let text = |v: &VLine| line_text(v).trim_end().to_string();
+        l.lines.iter().map(text).collect()
+    }
+
+    #[test]
+    fn maths_in_text_is_read_as_symbols() {
+        let runs = vec![run("where "), math(r"\omega^2"), run(" costs $5 and $6")];
+        let d = doc(vec![DocumentElement::Paragraph { runs }]);
+        let l = DocLayout::build(&d, 60, &opts());
+        assert_eq!(shown(&l)[0], "where ω² costs $5 and $6");
+        assert_eq!(l.blocks[0].text, "where ω² costs $5 and $6");
+        // What is not known, or everything when asked, stays as it is.
+        let unknown = vec![math(r"\unheard x")];
+        let l = DocLayout::build(
+            &doc(vec![DocumentElement::Paragraph { runs: unknown }]),
+            60,
+            &opts(),
+        );
+        assert_eq!(shown(&l)[0], r"$\unheard x$");
+        let latex = LayoutOptions {
+            latex: true,
+            ..opts()
+        };
+        let l = DocLayout::build(&d, 60, &latex);
+        assert_eq!(shown(&l)[0], r"where $\omega^2$ costs $5 and $6");
+    }
+
+    #[test]
+    fn equations_are_drawn_and_copied_as_latex() {
+        let latex = r"x = \frac{a}{b}";
+        let numbered = vec![run("\t"), math(latex), run("\t(1)")];
+        let d = doc(vec![
+            DocumentElement::Equation {
+                latex: latex.into(),
+                fallback: String::new(),
+            },
+            DocumentElement::Paragraph { runs: numbered },
+        ]);
+        let l = DocLayout::build(&d, 40, &opts());
+        let lines = shown(&l);
+        assert_eq!(lines[..3], ["        a", "📐 x = ───", "        b"]);
+        assert_eq!(lines[5], "📐 x = ───    (1)");
+        for (block, source) in [(0, latex.to_string()), (1, format!("\t${latex}$\t(1)"))] {
+            let b = &l.blocks[block];
+            assert!(b.equation);
+            let at = |ch| TextPos { block, ch };
+            assert_eq!(
+                crate::reader::select::text(&l, at(0), at(b.len - 1)),
+                source
+            );
+            // Every character on screen is where the text says.
+            for line in &l.lines[b.lines.clone()] {
+                for cell in line.cells.iter().filter(|c| c.ch.is_some()) {
+                    assert_eq!(b.chars[cell.ch.unwrap()], cell.c);
+                }
+            }
+        }
+        // Too narrow to draw: in symbols, then on more lines.
+        let l = DocLayout::build(&d, 9, &opts());
+        assert_eq!(shown(&l)[..2], ["📐 x =", "   a/b"]);
     }
 
     #[test]

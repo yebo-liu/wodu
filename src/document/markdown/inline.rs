@@ -157,7 +157,11 @@ impl<'r, 'v> Inline<'r, 'v> {
                 self.join("$");
                 self.pieces.push(Piece::Math(math.literal.trim().into()));
             }
-            NodeValue::Math(math) => self.push(&format!("${}$", math.literal), style),
+            NodeValue::Math(math) => {
+                let mut style = style.clone();
+                style.formatting.math = crate::maths::likely(&math.literal);
+                self.push(&format!("${}$", math.literal), &style)
+            }
             NodeValue::FootnoteReference(reference) => {
                 let Some(&note) = self.reader.notes.get(&reference.name) else {
                     return;

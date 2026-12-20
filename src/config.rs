@@ -126,6 +126,9 @@ pub struct DisplayConfig {
     /// Line numbers counted from the cursor (`:set relativenumber`).
     #[serde(default)]
     pub relative_number: bool,
+    /// Equations as LaTeX, not as they are read (`:set latex`).
+    #[serde(default)]
+    pub latex: bool,
 }
 
 impl DisplayConfig {

@@ -190,6 +190,7 @@ const LEADER_UI: &[Hint] = &[
     h("w", "Text width: full or capped"),
     h("c", "Colour"),
     h("i", "Pictures"),
+    h("e", "Equations as LaTeX"),
     h("l", "Line numbers"),
     h("L", "Relative line numbers"),
     h("h", "Search highlights"),

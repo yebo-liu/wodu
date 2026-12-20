@@ -2,7 +2,7 @@
 
 @../CLAUDE.md
 
-wodu is a terminal reader for Word documents (.docx) and Markdown, built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
+wodu is a terminal reader for Word documents (.docx) and Markdown, built with Rust. It provides rich text rendering, equations (drawn, or as LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
 
 ## Quick Start
 
@@ -26,7 +26,8 @@ src/
 ├── finder/              # Reading folders and ranking files for the finder (no drawing)
 ├── export.rs            # Export formats: markdown, JSON, CSV, text
 ├── ansi.rs              # ANSI color export
-├── equation.rs          # OMML to LaTeX conversion
+├── equation.rs          # OMML to Unicode text (library only)
+├── maths/               # LaTeX maths drawn as symbols, on one line or on several
 ├── image_extractor.rs   # Image extraction from DOCX
 ├── terminal_image.rs    # Terminal image rendering
 ├── keymap/              # Keymap presets (default, vim, less) and bindings

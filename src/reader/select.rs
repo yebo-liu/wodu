@@ -25,7 +25,12 @@ pub fn text(l: &DocLayout, a: TextPos, b: TextPos) -> String {
         if let Some(prev) = prev_element {
             out.push_str(if prev == block.element { "\n" } else { "\n\n" });
         }
-        out.extend(&block.chars[start..=end]);
+        let drawn = block.equation && block.chars.contains(&'\n');
+        match &block.source {
+            // Part of a drawing is of no use.
+            Some(latex) if drawn || (start == 0 && end + 1 == block.len) => out.push_str(latex),
+            _ => out.extend(&block.chars[start..=end]),
+        }
         prev_element = Some(block.element);
     }
     out

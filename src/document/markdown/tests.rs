@@ -158,9 +158,17 @@ fn source_code_stays_as_typed() {
 #[test]
 fn money_is_not_maths() {
     let d = read("It cost $5 and $6, and $x^2$ is maths.\n\n$$\na+b\n$$\n\nHere: $$c$$");
+    let found: Vec<_> = runs(&d, 0)
+        .iter()
+        .map(|r| (r.text.as_str(), r.formatting.math))
+        .collect();
     assert_eq!(
-        runs(&d, 0)[0].text,
-        "It cost $5 and $6, and $x^2$ is maths."
+        found,
+        [
+            ("It cost $5 and $6, and ", false),
+            ("$x^2$", true),
+            (" is maths.", false)
+        ]
     );
     assert!(matches!(&d.elements[1], DocumentElement::Equation { latex, .. } if latex == "a+b"));
     assert!(matches!(&d.elements[3], DocumentElement::Equation { latex, .. } if latex == "c"));

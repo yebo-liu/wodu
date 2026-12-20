@@ -328,6 +328,9 @@ pub struct TextFormatting {
     /// A `#tag` in Markdown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tag: bool,
+    /// LaTeX maths between dollar signs: a run of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub math: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

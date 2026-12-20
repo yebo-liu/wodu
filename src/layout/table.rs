@@ -101,41 +101,8 @@ impl Shown {
 struct Row {
     text: String,
     cells: Vec<Cell>,
-}
-
-impl Row {
-    /// `nth` counts the table's pictures; `full` draws them as wide as can be.
-    fn new(cells: &[TableCell], nth: &mut usize, full: bool) -> Self {
-        let mut offset = 0;
-        Row {
-            text: cells
-                .iter()
-                .map(|c| c.content.as_str())
-                .collect::<Vec<_>>()
-                .join("\t"),
-            cells: cells
-                .iter()
-                .map(|c| {
-                    let at = offset;
-                    offset += c.content.chars().count() + 1;
-                    let pictures = c.pictures.iter().map(|p| {
-                        *nth += 1;
-                        Picture {
-                            nth: *nth - 1,
-                            cols: (!full).then(|| page_columns(p)),
-                            below_text: p.below_text,
-                        }
-                    });
-                    Cell {
-                        at,
-                        runs: c.runs(),
-                        alignment: c.alignment,
-                        pictures: pictures.collect(),
-                    }
-                })
-                .collect(),
-        }
-    }
+    /// It is an equation and its number, or nothing.
+    equation: bool,
 }
 
 /// The columns a picture takes on the page, where an inch holds twelve.
@@ -177,7 +144,11 @@ impl Builder<'_> {
                             false => page_columns(p),
                         });
                         let widest = pictures.max().unwrap_or(0);
-                        longest_line(&cell.content).max(widest)
+                        let text = match cell.content.contains('$') {
+                            true => Cow::Owned(text_of(&self.read(&cell.runs()))),
+                            false => Cow::Borrowed(cell.content.as_str()),
+                        };
+                        longest_line(&text).max(widest)
                     })
                     .max()
                     .unwrap_or(0)
@@ -193,6 +164,43 @@ impl Builder<'_> {
             None => self.stacked(index, table, header, first_block),
         }
         self.blank();
+    }
+
+    /// `nth` counts the table's pictures; `full` draws them as wide as can be.
+    fn row(&self, cells: &[TableCell], nth: &mut usize, full: bool) -> Row {
+        let written: Vec<&str> = cells.iter().map(|c| c.content.as_str()).collect();
+        let mut text = String::new();
+        let mut at = 0;
+        let mut out = Vec::new();
+        for (c, cell) in cells.iter().enumerate() {
+            if c > 0 {
+                text.push('\t');
+                at += 1;
+            }
+            let runs = self.read(&cell.runs()).into_owned();
+            let shown = text_of(&runs);
+            let pictures = cell.pictures.iter().map(|p| {
+                *nth += 1;
+                Picture {
+                    nth: *nth - 1,
+                    cols: (!full).then(|| page_columns(p)),
+                    below_text: p.below_text,
+                }
+            });
+            out.push(Cell {
+                at,
+                runs,
+                alignment: cell.alignment,
+                pictures: pictures.collect(),
+            });
+            at += shown.chars().count();
+            text.push_str(&shown);
+        }
+        Row {
+            text,
+            cells: out,
+            equation: is_equation_line(&written.join("\t")),
+        }
     }
 
     /// A table of pictures: nothing between them but air.
@@ -212,7 +220,7 @@ impl Builder<'_> {
             if nth > 0 && cells.iter().any(|c| !c.pictures.is_empty()) {
                 self.blank();
             }
-            let row = Row::new(cells, &mut nth, true);
+            let row = self.row(cells, &mut nth, true);
             self.row_in_columns(index, &row, widths, (AIR, false), first_block);
             first_block = false;
         }
@@ -255,7 +263,7 @@ impl Builder<'_> {
     ) {
         let mut nth = 0;
         if let Some(header) = header {
-            let row = Row::new(header, &mut nth, false);
+            let row = self.row(header, &mut nth, false);
             self.row_in_columns(index, &row, widths, (GAP, true), first_block);
             first_block = false;
             self.rule(widths, Style::default());
@@ -263,7 +271,7 @@ impl Builder<'_> {
         let rows: Vec<Row> = table
             .rows
             .iter()
-            .map(|r| Row::new(r, &mut nth, false))
+            .map(|r| self.row(r, &mut nth, false))
             .collect();
         // Where one row ends and the next starts only shows without help
         // when every row is one line.
@@ -317,6 +325,7 @@ impl Builder<'_> {
         para_start: bool,
     ) {
         let block = self.begin_block(index, BlockKind::TableRow, row.text.clone(), para_start);
+        self.out.blocks[block].equation = row.equation;
         let cells: Vec<_> = row
             .cells
             .iter()
@@ -432,12 +441,14 @@ impl Builder<'_> {
             } else {
                 names = header
                     .iter()
-                    .map(|c| c.content.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .map(|c| text_of(&self.read(&c.runs())))
+                    .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
                     .collect();
                 // The header's own block stays, so that blocks have the same
                 // numbers at every width.
-                let text = Row::new(header, &mut nth, false).text;
-                let block = self.begin_block(index, BlockKind::TableRow, text, first_block);
+                let row = self.row(header, &mut nth, false);
+                let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
+                self.out.blocks[block].equation = row.equation;
                 first_block = false;
                 self.end_block(block);
             }
@@ -450,8 +461,9 @@ impl Builder<'_> {
                 lb.push(&"─".repeat(width), dim, None);
                 self.push(lb, LineKind::Rule, None);
             }
-            let row = Row::new(cells, &mut nth, of_pictures);
+            let row = self.row(cells, &mut nth, of_pictures);
             let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
+            self.out.blocks[block].equation = row.equation;
             first_block = false;
             for (c, cell) in row.cells.iter().enumerate() {
                 self.stacked_pictures(index, block, cell, false);

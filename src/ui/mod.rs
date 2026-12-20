@@ -136,6 +136,8 @@ pub struct App {
     color: bool,
     /// `:set number`, `:set relativenumber`.
     pub(super) number: bool,
+    /// Equations as LaTeX.
+    latex: bool,
     pub(super) relative_number: bool,
     /// Dark or light terminal (`:set background`).
     pub(super) background: crate::theme::Background,
@@ -205,6 +207,7 @@ impl App {
             pending: String::new(),
             color: cli.color || config.display.color(),
             number: config.display.number,
+            latex: config.display.latex,
             relative_number: config.display.relative_number,
             background: crate::theme::background(config.display.background.as_deref()),
             max_width: config.display.max_width.filter(|w| *w > 0),
@@ -232,6 +235,7 @@ impl App {
             color: self.color,
             background: self.background,
             images: self.images,
+            latex: self.latex,
         }
     }
 
@@ -289,6 +293,7 @@ impl App {
                 HashMap::new()
             },
             tallest: figures::tallest(text.height),
+            latex: self.latex,
             folds: self.tab.reader.folds.iter().copied().collect(),
         };
         DocLayout::build(&self.tab.document, text.width, &opts)
