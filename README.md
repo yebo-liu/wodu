@@ -85,7 +85,7 @@ wodu claude figure colours   # the one with these words in its title
   <img src="assets/claude.png" alt="A conversation with Claude Code: every question and the parts of each answer in the outline on the left, the table in the first answer on the right" width="800">
 </div>
 
-Each message you sent is a heading, with the answer Claude ended on below it; the tools it used and their output are left out. It opens at your newest message and grows while Claude works. `Space f i` finds another conversation from inside wodu. `wodu claude --pid PID` opens the conversation of a running Claude Code, to bind to a key in your terminal.
+Each message you sent is a heading, with the answer Claude ended on below it; the tools it used and their output are left out, and so are messages you went back on and sent again. It opens at your newest message and grows while Claude works. `Space f i` finds another conversation from inside wodu. `wodu claude --pid PID` opens the conversation of a running Claude Code, to bind to a key in your terminal.
 
 For any other agent, pipe the answer in:
 

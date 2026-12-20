@@ -3,13 +3,16 @@
 //! answer is what Claude wrote after its last tool call, as in Claude Code's
 //! own focus view; thinking, tools and their output are left out.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use jiff::{tz::TimeZone, Timestamp};
 use memchr::memmem;
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Longest prompt in a heading, in characters.
@@ -32,8 +35,11 @@ const NOT_TYPED: &[&str] = &[
 pub struct Transcript {
     path: PathBuf,
     read_to: u64,
-    /// Lines by their id: a resumed conversation may hold some twice.
-    seen: HashSet<String>,
+    /// The line each line came after, by their ids. Lines form a tree: a
+    /// message sent again, changed, comes after the same line as the first.
+    after: HashMap<Id, Option<Id>>,
+    /// The last line of the conversation.
+    last: Option<Id>,
     named: Option<String>,
     named_by_claude: Option<String>,
     folder: Option<String>,
@@ -46,7 +52,34 @@ pub struct Transcript {
     command: Option<Turn>,
 }
 
+/// A line's id, shortened.
+type Id = u64;
+
+fn id(name: &str) -> Id {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What places a line among the others.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Place<'a> {
+    #[serde(borrow)]
+    uuid: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    parent_uuid: Option<Cow<'a, str>>,
+    /// In place of the parent where the conversation was summarised.
+    #[serde(borrow)]
+    logical_parent_uuid: Option<Cow<'a, str>>,
+    #[serde(borrow, rename = "type")]
+    kind: Option<Cow<'a, str>>,
+    is_sidechain: Option<bool>,
+}
+
 struct Turn {
+    /// A line that stays in the conversation as long as this does.
+    at: Option<Id>,
     when: Option<Timestamp>,
     prompt: String,
     /// More than one when Claude went on by itself, as it does when work in
@@ -62,9 +95,10 @@ struct Reply {
 }
 
 impl Turn {
-    fn new(when: Option<Timestamp>, prompt: String) -> Self {
+    fn new(at: Option<Id>, when: Option<Timestamp>, prompt: String) -> Self {
         let replies = vec![Reply::default()];
         Turn {
+            at,
             when,
             prompt,
             replies,
@@ -83,7 +117,8 @@ impl Transcript {
         Transcript {
             path: path.to_path_buf(),
             read_to: 0,
-            seen: HashSet::new(),
+            after: HashMap::new(),
+            last: None,
             named: None,
             named_by_claude: None,
             folder: None,
@@ -146,10 +181,33 @@ impl Transcript {
     }
 
     fn take_line(&mut self, line: &[u8]) {
+        let has = |what: &str| memmem::find(line, what.as_bytes()).is_some();
+        let mut at = None;
+        if has(r#""uuid""#) {
+            let Ok(place) = serde_json::from_slice::<Place>(line) else {
+                return;
+            };
+            if place.is_sidechain == Some(true) {
+                return;
+            }
+            at = place.uuid.as_deref().map(id);
+            if let Some(at) = at {
+                // A resumed conversation may hold lines twice.
+                if self.after.contains_key(&at) {
+                    return;
+                }
+                let before = place.parent_uuid.or(place.logical_parent_uuid);
+                // One that does not say follows what was there.
+                self.after
+                    .insert(at, before.as_deref().map(id).or(self.last));
+                if matches!(place.kind.as_deref(), Some("user" | "assistant")) {
+                    self.last = Some(at);
+                }
+            }
+        }
         // Most of a file is tool output and records of no use here; those
         // are told without reading their JSON. Inside a string the quotes
         // would be escaped.
-        let has = |what: &str| memmem::find(line, what.as_bytes()).is_some();
         let wanted = has(r#""type":"assistant""#)
             || has(r#"-title""#)
             || has(r#""queued_command""#)
@@ -162,11 +220,6 @@ impl Transcript {
         };
         if line["isSidechain"] == true {
             return;
-        }
-        if let Some(id) = line["uuid"].as_str() {
-            if !self.seen.insert(id.to_string()) {
-                return;
-            }
         }
         if let Some(folder) = line["cwd"].as_str() {
             // Claude goes to other folders too, and folders are renamed: the
@@ -186,20 +239,22 @@ impl Transcript {
         match line["type"].as_str() {
             Some("custom-title") => self.named = words(&line["customTitle"]),
             Some("ai-title") => self.named_by_claude = words(&line["aiTitle"]),
-            Some("user") => self.take_user(&line, when),
+            Some("user") => self.take_user(&line, at, when),
             Some("assistant") => self.take_assistant(&line["message"], when),
             Some("attachment") => {
                 // Typed while Claude was at work, and given to it there.
                 let it = &line["attachment"];
                 if it["type"] == "queued_command" && it["commandMode"] == "prompt" && is_human(it) {
-                    self.take_prompt(&it["prompt"], when);
+                    // What it was given after: it may have no line after it.
+                    let at = at.and_then(|at| *self.after.get(&at)?);
+                    self.take_prompt(&it["prompt"], at, when);
                 }
             }
             _ => {}
         }
     }
 
-    fn take_user(&mut self, line: &Value, when: Option<Timestamp>) {
+    fn take_user(&mut self, line: &Value, at: Option<Id>, when: Option<Timestamp>) {
         let content = &line["message"]["content"];
         if !is_human(line) || text_of(content).starts_with("<task-notification>") {
             // Claude goes on by itself: what it wrote before stays.
@@ -210,11 +265,11 @@ impl Transcript {
                 }
             }
         } else if line["isMeta"] != true && line["isCompactSummary"] != true {
-            self.take_prompt(content, when);
+            self.take_prompt(content, at, when);
         }
     }
 
-    fn take_prompt(&mut self, content: &Value, when: Option<Timestamp>) {
+    fn take_prompt(&mut self, content: &Value, at: Option<Id>, when: Option<Timestamp>) {
         let text = text_of(content);
         if text.is_empty() || NOT_TYPED.iter().any(|n| text.starts_with(n)) {
             return;
@@ -223,11 +278,11 @@ impl Transcript {
             let name = between(&text, "<command-name>", "</command-name>").unwrap_or_default();
             let rest = between(&text, "<command-args>", "</command-args>").unwrap_or_default();
             let typed = format!("{name} {rest}").trim().to_string();
-            self.command = Some(Turn::new(when, typed)).filter(|t| !t.prompt.is_empty());
+            self.command = Some(Turn::new(at, when, typed)).filter(|t| !t.prompt.is_empty());
             return;
         }
         self.command = None;
-        self.turns.push(Turn::new(when, without_tags(&text)));
+        self.turns.push(Turn::new(at, when, without_tags(&text)));
     }
 
     fn take_assistant(&mut self, message: &Value, when: Option<Timestamp>) {
@@ -258,9 +313,42 @@ impl Transcript {
         &self.path
     }
 
+    /// The messages that are still part of the conversation: going back to
+    /// one and sending another leaves out the first and all that followed.
+    fn current(&self) -> Vec<&Turn> {
+        let mut kept = HashSet::new();
+        let mut line = self.last;
+        while let Some(at) = line.filter(|at| kept.insert(*at)) {
+            line = self.after.get(&at).copied().flatten();
+        }
+        // Lines that lead to one that was kept, by another way, were left.
+        // Those that lead to none are of a part with no known place: it stays.
+        let mut left: HashMap<Id, bool> = HashMap::new();
+        let mut was_left = |at: Id| {
+            let mut way = Vec::new();
+            let mut line = Some(at);
+            let answer = loop {
+                let Some(at) = line else { break false };
+                if kept.contains(&at) {
+                    break !way.is_empty();
+                }
+                if let Some(known) = left.get(&at) {
+                    break *known;
+                }
+                left.insert(at, false);
+                way.push(at);
+                line = self.after.get(&at).copied().flatten();
+            };
+            left.extend(way.into_iter().map(|at| (at, answer)));
+            answer
+        };
+        let turns = self.turns.iter();
+        turns.filter(|t| !t.at.is_some_and(&mut was_left)).collect()
+    }
+
     /// How many messages the user sent.
     pub fn prompts(&self) -> usize {
-        self.turns.len()
+        self.current().len()
     }
 
     /// Its name in Claude Code, else its first message.
@@ -268,7 +356,7 @@ impl Transcript {
         self.named
             .clone()
             .or_else(|| self.named_by_claude.clone())
-            .or_else(|| self.turns.first().map(|t| heading_words(&t.prompt)))
+            .or_else(|| self.current().first().map(|t| heading_words(&t.prompt)))
             .unwrap_or_else(|| "Claude Code".into())
     }
 
@@ -290,19 +378,19 @@ impl Transcript {
 
     /// When the last message was sent.
     pub fn last_sent(&self, zone: &TimeZone) -> String {
-        self.turns
-            .last()
-            .map_or(String::new(), |t| clock(t.when, zone))
+        let turns = self.current();
+        turns.last().map_or(String::new(), |t| clock(t.when, zone))
     }
 
     /// The heading of the newest message.
     pub fn newest(&self, zone: &TimeZone) -> Option<String> {
-        self.turns.last().map(|t| heading(t, zone))
+        self.current().last().map(|t| heading(t, zone))
     }
 
     /// The conversation as Markdown, its times those of `zone`.
     pub fn markdown(&self, zone: &TimeZone) -> String {
-        let count = self.turns.len();
+        let turns = self.current();
+        let count = turns.len();
         let s = if count == 1 { "" } else { "s" };
         let mut out = format!("**{}** · {count} message{s}", plain(&self.title()));
         if let Some(folder) = &self.folder {
@@ -313,7 +401,7 @@ impl Transcript {
             );
         }
         out.push('\n');
-        for (i, turn) in self.turns.iter().enumerate() {
+        for (i, turn) in turns.into_iter().enumerate() {
             let _ = write!(out, "\n# {}\n\n", plain(&heading(turn, zone)));
             out.push_str(&quoted(&turn.prompt));
             let answers = turn.replies.iter().filter(|r| !r.text.is_empty());
@@ -676,6 +764,40 @@ mod tests {
         let mut again = hello.clone();
         again["version"] = json!("2");
         assert_eq!(read("twice", &[hello, again]).prompts(), 1);
+    }
+
+    #[test]
+    fn a_message_changed_and_sent_again_replaces_the_first() {
+        let line = |mut value: Value, id: &str, after: Option<&str>| {
+            value["uuid"] = json!(id);
+            value["parentUuid"] = json!(after);
+            value
+        };
+        let mut lines = vec![
+            line(user("Hello"), "a", None),
+            line(says("Hi."), "b", Some("a")),
+            line(user("Fix teh bug"), "c", Some("b")),
+            line(says("Which?"), "d", Some("c")),
+            line(user("This one"), "e", Some("d")),
+        ];
+        assert_eq!(read("before", &lines).prompts(), 3);
+        lines.push(line(user("Fix the bug"), "f", Some("b")));
+        lines.push(line(says("Done."), "g", Some("f")));
+        let text = markdown("changed", &lines);
+        assert!(
+            text.contains("2 messages") && !text.contains("teh"),
+            "{text}"
+        );
+        assert!(text.contains("Hi.") && text.ends_with("Done.\n"));
+        // A summary starts a new tree, and says what it goes on from; what
+        // does not say goes on from the last line.
+        let mut summary = line(json!({"type": "system"}), "h", None);
+        summary["logicalParentUuid"] = json!("g");
+        lines.push(summary);
+        lines.push(line(user("Next"), "i", Some("h")));
+        assert_eq!(read("summed", &lines).prompts(), 3);
+        lines.push(line(user("Elsewhere"), "j", None));
+        assert_eq!(read("apart", &lines).prompts(), 4);
     }
 
     #[test]
