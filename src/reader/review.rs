@@ -41,6 +41,12 @@ pub fn kinds(kind: ReviewKind) -> &'static [AnchorKind] {
         ReviewKind::Citation => &[AnchorKind::Citation],
         ReviewKind::Note => &[AnchorKind::Note],
         ReviewKind::Link => &[AnchorKind::Link],
+        ReviewKind::Any => &[
+            AnchorKind::Insert,
+            AnchorKind::Delete,
+            AnchorKind::Comment,
+            AnchorKind::Note,
+        ],
         // Blocks, not anchors: see `super::targets`.
         ReviewKind::Figure | ReviewKind::Table | ReviewKind::Equation => &[],
     }
@@ -57,6 +63,7 @@ pub fn plural(kind: ReviewKind) -> &'static str {
         ReviewKind::Table => "tables",
         ReviewKind::Equation => "equations",
         ReviewKind::Link => "links",
+        ReviewKind::Any => "changes, comments or notes",
     }
 }
 

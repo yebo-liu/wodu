@@ -87,6 +87,7 @@ const BRACKET_BACK: &[Hint] = &[
     h("r", "Previous citation"),
     h("n", "Previous note"),
     h("c", "Previous change"),
+    h("v", "Previous change, comment or note"),
     h("h", "Previous change (hunk)"),
     h("e", "Previous equation"),
     h("u", "Previous link"),
@@ -101,6 +102,7 @@ const BRACKET_FWD: &[Hint] = &[
     h("r", "Next citation"),
     h("n", "Next note"),
     h("c", "Next change"),
+    h("v", "Next change, comment or note"),
     h("h", "Next change (hunk)"),
     h("e", "Next equation"),
     h("u", "Next link"),
@@ -145,6 +147,7 @@ const LEADER_FIND: &[Hint] = &[
     h("c", "Citations"),
     h("a", "Comments"),
     h("n", "Notes"),
+    h("v", "Changes, comments and notes"),
     h("l", "Links"),
     h("e", "Equations"),
     h("j", "Jumps"),
@@ -161,6 +164,7 @@ const LEADER_READ: &[Hint] = &[
     h("n", "Review sidebar"),
     h("c", "Sidebar: changes"),
     h("a", "Sidebar: comments"),
+    h("v", "Sidebar: changes, comments and notes"),
     h("t", "Light or dark theme"),
 ];
 

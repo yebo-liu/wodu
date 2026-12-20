@@ -583,7 +583,10 @@ fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
         (Prefix::BigZ, 'Z' | 'Q') => Cmd(Command::Quit),
         (Prefix::Bracket { forward: false }, '[' | 's') => Mv(Motion::SectionBack),
         (Prefix::Bracket { forward: true }, ']' | 's') => Mv(Motion::SectionFwd),
-        (Prefix::Bracket { forward }, 'c' | 'h' | 'a' | 'r' | 'n' | 'f' | 't' | 'e' | 'u') => {
+        (
+            Prefix::Bracket { forward },
+            'c' | 'h' | 'a' | 'r' | 'n' | 'v' | 'f' | 't' | 'e' | 'u',
+        ) => {
             Mv(Motion::Review {
                 kind: match c {
                     // `h` for hunk, as gitsigns.
@@ -591,6 +594,7 @@ fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
                     'a' => ReviewKind::Comment,
                     'r' => ReviewKind::Citation,
                     'n' => ReviewKind::Note,
+                    'v' => ReviewKind::Any,
                     'f' => ReviewKind::Figure,
                     't' => ReviewKind::Table,
                     'e' => ReviewKind::Equation,
@@ -649,6 +653,7 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('f'), 'c') => pick(PickKind::Citations),
         (Some('f'), 'a') => pick(PickKind::Comments),
         (Some('f'), 'n') => pick(PickKind::Notes),
+        (Some('f'), 'v') => pick(PickKind::Review),
         (Some('f'), 'l') => pick(PickKind::Links),
         (Some('f'), 'e') => pick(PickKind::Equations),
         (Some('f'), 'j') => pick(PickKind::Jumps),
@@ -669,6 +674,7 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('r'), 'n') => Cmd(Command::ToggleSidebar),
         (Some('r'), 'c') => run(L::SidebarTab(ReviewKind::Change)),
         (Some('r'), 'a') => run(L::SidebarTab(ReviewKind::Comment)),
+        (Some('r'), 'v') => run(L::SidebarTab(ReviewKind::Any)),
         (Some('r'), 't') => run(L::ToggleTheme),
 
         (Some('y'), 'y') => run(L::CopyCitekey),
@@ -1211,6 +1217,7 @@ mod tests {
         assert_eq!(n(" fg"), pick(PickKind::Captions));
         assert_eq!(n(" fc"), pick(PickKind::Citations));
         assert_eq!(n(" fa"), pick(PickKind::Comments));
+        assert_eq!(n(" fv"), pick(PickKind::Review));
         assert_eq!(n(" fe"), pick(PickKind::Equations));
         assert_eq!(n(" fj"), pick(PickKind::Jumps));
         assert_eq!(n(" f/"), pick(PickKind::Text));
@@ -1498,6 +1505,8 @@ mod tests {
         assert_eq!(last("]a"), review(ReviewKind::Comment, true));
         assert_eq!(last("[r"), review(ReviewKind::Citation, false));
         assert_eq!(last("]n"), review(ReviewKind::Note, true));
+        assert_eq!(last("]v"), review(ReviewKind::Any, true));
+        assert_eq!(last("[v"), review(ReviewKind::Any, false));
         assert_eq!(
             last("3]c"),
             mv(

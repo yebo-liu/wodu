@@ -13,7 +13,9 @@ use super::{fold, review, select, text};
 use crate::layout::Anchor;
 use crate::layout::{search, DocLayout, Pos, Query, TextPos};
 use crate::vim::line_edit::{Edit, LineEdit};
-use crate::vim::{Command, FindKind, Motion, Scroll, TextObject, VisualKind, YankTarget};
+use crate::vim::{
+    Command, FindKind, Motion, ReviewKind, Scroll, TextObject, VisualKind, YankTarget,
+};
 
 /// `want_col` value that keeps the cursor at the end of each line (after `$`).
 const END_COL: u16 = u16::MAX;
@@ -172,8 +174,16 @@ impl ReaderState {
     }
 
     /// Select the item at the cursor after a `]x` or heading move.
-    fn select_here(&mut self, l: &DocLayout, target: Target) {
+    fn select_here(&mut self, l: &DocLayout, mut target: Target) {
         let mut at = l.text_pos(self.cursor);
+        // `]v` stops at several kinds: the selection is of the one found.
+        if target == Target::Review(ReviewKind::Any) {
+            let found = review::at(l, at)
+                .into_iter()
+                .filter(|a| review::kinds(ReviewKind::Any).contains(&a.kind))
+                .find_map(|a| review::kind_of(a.kind));
+            target = Target::Review(found.unwrap_or(ReviewKind::Any));
+        }
         if target == Target::Heading {
             at.ch = 0;
         }

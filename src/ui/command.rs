@@ -199,6 +199,7 @@ impl App {
                 ReviewKind::Change => Tab::Changes,
                 ReviewKind::Comment => Tab::Comments,
                 ReviewKind::Note => Tab::Notes,
+                ReviewKind::Any => Tab::All,
                 _ => Tab::Citations,
             }),
             LeaderCmd::Toggle(toggle) => self.toggle(toggle),

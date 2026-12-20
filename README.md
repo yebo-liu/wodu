@@ -64,7 +64,7 @@ wodu                            # find one by name
 |-------|----|
 | `j` `k`, `h` `l` | Scroll, turn the page |
 | `o` | Open the outline beside the text, and choose a heading |
-| `]c` `]a` `]r` | Go to the next tracked change, comment or citation; `Enter` shows its details |
+| `]v`, `]r` | Go to the next tracked change, comment or note, or to the next citation; `Enter` shows its details |
 | `f` | Put a letter on every link, citation and figure on screen; press one to open it |
 | `/` | Search |
 | `Ctrl-o` | Go back to where you were, across documents too |
@@ -101,7 +101,7 @@ claude -p "Explain how this project is organised" | wodu - --name "How it is org
   <img src="assets/review.png" alt="A manuscript in wodu: the outline on the left, the text with tracked changes, a commented citation and coloured citations in the middle, and the review sidebar with a comment thread on the right" width="900">
 </div>
 
-Documents with tracked changes open in Markup: insertions in green, deletions in red, commented text on yellow. `Space r r` switches to the final text and the original. `R` opens the review sidebar, which lists the comments, changes, citations and notes and follows your reading.
+Documents with tracked changes open in Markup: insertions in green, deletions in red, commented text on yellow. `Space r r` switches to the final text and the original. `R` opens the review sidebar, which follows your reading: comments, changes and notes together in the order of the text, as in Word's reviewing pane, then each kind and the citations on tabs of their own (`Ctrl-l`, then `h` `l`). `]v` goes to the next of them, whatever it is.
 
 <table>
   <tr>
@@ -217,6 +217,7 @@ There is no cursor while reading: the page scrolls.
 | `]s` `[s` (or `]]` `[[`) | Next / previous heading |
 | `]f` `[f`, `]t` `[t`, `]e` `[e` | Figure, table, display equation. Without pictures in the file, `]f` stops at figure captions |
 | `]a` `[a`, `]r` `[r`, `]n` `[n`, `]c` `[c`, `]u` `[u` | Comment, citation, note, tracked change, link |
+| `]v` `[v` | The next / previous change, comment or note, whichever comes first |
 | `f` | A letter on every visible link, citation, comment, note, figure and table: press one to select and open it |
 | `/` `n` `N`, `*` `#` | Search, next / previous match, search the word at the selection |
 | `ma`, `` `a ``, `dma`, `dM` | Set a mark (`a`-`z`, `0`-`9`), go to it, delete it, delete all |
@@ -267,8 +268,8 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space /` | All keys |
 | `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
-| `Space f` + key | Files: `f` in the library, `b` in this folder, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
-| `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` sidebar on changes, comments, `t` light or dark theme |
+| `Space f` + key | Files: `f` in the library, `b` in this folder, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
+| `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` `v` sidebar on changes, comments, or both with the notes, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |

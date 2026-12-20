@@ -14,10 +14,12 @@ use ratatui::{
 };
 
 use super::listbox::{Frames, ListAct, ListBox};
-use super::review::{anchor_text, reference, short_date, superscript};
+use super::review::{
+    anchor_text, changed_text, kind_name, reference, short_date, superscript, who,
+};
 use super::App;
 use crate::document::{CitedItem, Document};
-use crate::layout::{AnchorKind, BlockKind, DocLayout, Pos, TextPos};
+use crate::layout::{Anchor, AnchorKind, BlockKind, DocLayout, Pos, TextPos};
 use crate::reader::{review as marks_of, targets};
 use crate::vim::PickKind;
 
@@ -260,6 +262,7 @@ fn title(kind: PickKind) -> (&'static str, &'static str) {
         PickKind::Citations => ("Citations", "citations"),
         PickKind::Comments => ("Comments", "comments"),
         PickKind::Notes => ("Notes", "notes"),
+        PickKind::Review => ("Changes, comments and notes", "changes, comments or notes"),
         PickKind::Links => ("Links", "links"),
         PickKind::Missing => (
             "Cited, not in the reference list",
@@ -276,7 +279,7 @@ fn title(kind: PickKind) -> (&'static str, &'static str) {
 fn citation_items<'a>(
     doc: &Document,
     l: &DocLayout,
-    anchors: impl Iterator<Item = &'a crate::layout::Anchor>,
+    anchors: impl Iterator<Item = &'a Anchor>,
 ) -> Vec<PickItem> {
     anchors
         .filter_map(|a| {
@@ -305,6 +308,26 @@ fn citation_items<'a>(
             ))
         })
         .collect()
+}
+
+fn comment_item(doc: &Document, l: &DocLayout, a: &Anchor) -> Option<PickItem> {
+    let c = doc.comments.get(a.id).filter(|c| c.parent.is_none())?;
+    let done = if c.done { " ✓" } else { "" };
+    Some(PickItem::searching(
+        a.start,
+        format!("{}: {}", c.author, one_line(&c.text)),
+        format!("{}{done}", short_date(&c.date)),
+        &anchor_text(l, a),
+    ))
+}
+
+fn note_item(doc: &Document, a: &Anchor) -> Option<PickItem> {
+    let n = doc.notes.get(a.id)?;
+    Some(PickItem::new(
+        a.start,
+        format!("{} {}", superscript(n.number), one_line(&n.text)),
+        String::new(),
+    ))
 }
 
 /// The items of a picker that reads only the document.
@@ -353,24 +376,35 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
             })
             .collect(),
         PickKind::Comments => anchors(AnchorKind::Comment)
-            .filter_map(|a| {
-                let c = doc.comments.get(a.id).filter(|c| c.parent.is_none())?;
-                let done = if c.done { " ✓" } else { "" };
-                Some(PickItem::searching(
-                    a.start,
-                    format!("{}: {}", c.author, one_line(&c.text)),
-                    format!("{}{done}", short_date(&c.date)),
-                    &anchor_text(l, a),
-                ))
-            })
+            .filter_map(|a| comment_item(doc, l, a))
             .collect(),
         PickKind::Notes => anchors(AnchorKind::Note)
+            .filter_map(|a| note_item(doc, a))
+            .collect(),
+        PickKind::Review => l
+            .anchors
+            .iter()
             .filter_map(|a| {
-                let n = doc.notes.get(a.id)?;
-                Some(PickItem::new(
-                    a.start,
-                    format!("{} {}", superscript(n.number), one_line(&n.text)),
-                    String::new(),
+                let item = match a.kind {
+                    AnchorKind::Comment => comment_item(doc, l, a),
+                    AnchorKind::Note => note_item(doc, a),
+                    AnchorKind::Insert | AnchorKind::Delete => Some(PickItem::new(
+                        a.start,
+                        one_line(&changed_text(l, a)),
+                        who(l.changes.get(a.id)?),
+                    )),
+                    AnchorKind::Citation | AnchorKind::Link => None,
+                }?;
+                // Say what each one is, so that typing "comment" lists those.
+                let (sign, name, _) = kind_name(doc, a);
+                // A note's number is its sign.
+                let text = item.label.strip_prefix(&sign).unwrap_or(&item.label);
+                let label = format!("{sign} {name}  {}", text.trim_start());
+                Some(PickItem::searching(
+                    item.pos,
+                    label,
+                    item.detail,
+                    &anchor_text(l, a),
                 ))
             })
             .collect(),

@@ -72,6 +72,8 @@ pub fn sidebar_width(total: u16) -> u16 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    /// Comments, changes and notes together, as Word's reviewing pane.
+    All,
     Comments,
     Changes,
     Citations,
@@ -79,10 +81,17 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Comments, Tab::Changes, Tab::Citations, Tab::Notes];
+    const ALL: [Tab; 5] = [
+        Tab::All,
+        Tab::Comments,
+        Tab::Changes,
+        Tab::Citations,
+        Tab::Notes,
+    ];
 
     fn name(self) -> &'static str {
         match self {
+            Tab::All => "All",
             Tab::Comments => "Comments",
             Tab::Changes => "Changes",
             Tab::Citations => "Citations",
@@ -92,6 +101,9 @@ impl Tab {
 
     fn takes(self, doc: &Document, a: &Anchor) -> bool {
         match (self, a.kind) {
+            (Tab::All, _) => [Tab::Comments, Tab::Changes, Tab::Notes]
+                .iter()
+                .any(|t| t.takes(doc, a)),
             (Tab::Comments, AnchorKind::Comment) => {
                 doc.comments.get(a.id).is_some_and(|c| c.parent.is_none())
             }
@@ -145,7 +157,10 @@ pub fn entries(doc: &Document, l: &DocLayout, tab: Tab, width: usize) -> Vec<Ent
         .filter(|a| tab.takes(doc, a))
         .map(|a| Entry {
             anchor: *a,
-            lines: entry_lines(doc, l, a, width),
+            lines: match tab {
+                Tab::All => named_lines(doc, l, a, width),
+                _ => entry_lines(doc, l, a, width),
+            },
         })
         .collect()
 }
@@ -169,6 +184,90 @@ pub fn current(anchors: impl Iterator<Item = Anchor>, t: TextPos) -> usize {
 
 fn dim() -> Style {
     Style::default().fg(Color::DarkGray)
+}
+
+/// What kind of mark `a` is, for a list that mixes them: its sign, its name
+/// and its colour.
+pub(super) fn kind_name(doc: &Document, a: &Anchor) -> (String, &'static str, Color) {
+    match a.kind {
+        AnchorKind::Insert => ("✎".into(), "Inserted", Color::Green),
+        AnchorKind::Delete => ("✎".into(), "Deleted", Color::Red),
+        AnchorKind::Comment => {
+            let done = doc.comments.get(a.id).is_some_and(|c| c.done);
+            let sign = if done { "✓" } else { "❝" };
+            (sign.into(), "Comment", Color::Yellow)
+        }
+        AnchorKind::Note => {
+            let note = doc.notes.get(a.id);
+            let name = match note.map(|n| n.kind) {
+                Some(NoteKind::Endnote) => "Endnote",
+                _ => "Footnote",
+            };
+            let number = note.map(|n| superscript(n.number)).unwrap_or_default();
+            (number, name, Color::Blue)
+        }
+        AnchorKind::Citation => ("•".into(), "Citation", Color::Cyan),
+        AnchorKind::Link => ("•".into(), "Link", Color::Blue),
+    }
+}
+
+/// An entry of the tab that shows every kind: what it is and who made it,
+/// then its text.
+fn named_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<Line<'static>> {
+    let (sign, name, color) = kind_name(doc, a);
+    let by = match a.kind {
+        AnchorKind::Insert | AnchorKind::Delete => who(&l.changes[a.id]),
+        AnchorKind::Comment => {
+            let c = &doc.comments[a.id];
+            by_whom(&c.author, &c.date)
+        }
+        _ => String::new(),
+    };
+    let head = format!("{sign} {name}");
+    let mut spans = vec![Span::styled(
+        truncate(&head, width),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    )];
+    let room = width.saturating_sub(head.width() + 3);
+    if !by.is_empty() && room > 3 {
+        // Without the year when the whole date does not fit.
+        let by = match by.rsplit_once(' ') {
+            Some((short, _)) if by.width() > room && by.contains(" · ") => short,
+            _ => &by,
+        };
+        spans.push(Span::styled(format!(" · {}", truncate(by, room)), dim()));
+    }
+    let mut out = vec![Line::from(spans)];
+    match a.kind {
+        // The same as in its own tab, below the line that names its author.
+        AnchorKind::Comment => out.extend(entry_lines(doc, l, a, width).into_iter().skip(1)),
+        AnchorKind::Insert | AnchorKind::Delete => {
+            let text = changed_text(l, a);
+            for s in wrap_text(&text, width.saturating_sub(2), 2) {
+                out.push(Line::styled(format!("  {s}"), Style::default().fg(color)));
+            }
+            out.push(Line::raw(""));
+        }
+        AnchorKind::Note => {
+            let text = &doc.notes[a.id].text;
+            for s in wrap_text(text, width.saturating_sub(2), 3) {
+                out.push(Line::raw(format!("  {s}")));
+            }
+            out.push(Line::raw(""));
+        }
+        _ => return entry_lines(doc, l, a, width),
+    }
+    out
+}
+
+/// The text a change covers, or words for it when there is nothing to see.
+pub(super) fn changed_text(l: &DocLayout, a: &Anchor) -> String {
+    let text = anchor_text(l, a);
+    if text.trim().is_empty() {
+        "(space or line break)".into()
+    } else {
+        text
+    }
 }
 
 fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<Line<'static>> {
@@ -212,10 +311,7 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
                 RevisionKind::Insert => ("+ ", Color::Green),
                 RevisionKind::Delete => ("− ", Color::Red),
             };
-            let mut text = anchor_text(l, a);
-            if text.trim().is_empty() {
-                text = "(space or line break)".into();
-            }
+            let text = changed_text(l, a);
             out.push(Line::from(vec![
                 Span::styled(sign, Style::default().fg(color)),
                 Span::styled(
@@ -326,11 +422,15 @@ pub(super) fn anchor_text(l: &DocLayout, a: &Anchor) -> String {
     s
 }
 
-fn who(rev: &Revision) -> String {
-    let date = short_date(&rev.date);
-    match (rev.author.is_empty(), date.is_empty()) {
-        (false, false) => format!("{} · {date}", rev.author),
-        (false, true) => rev.author.clone(),
+pub(super) fn who(rev: &Revision) -> String {
+    by_whom(&rev.author, &rev.date)
+}
+
+fn by_whom(author: &str, date: &str) -> String {
+    let date = short_date(date);
+    match (author.is_empty(), date.is_empty()) {
+        (false, false) => format!("{author} · {date}"),
+        (false, true) => author.into(),
         (true, _) => date,
     }
 }
@@ -1206,7 +1306,10 @@ impl App {
             .iter()
             .map(|(t, n)| format!("{} {n}", t.name()))
             .collect();
-        let fits = |v: &[String]| v.iter().map(|s| s.width() + 3).sum::<usize>() <= width + 3;
+        // With a dot between each.
+        let fits = |v: &[String]| {
+            v.iter().map(|s| s.width() + 1).sum::<usize>() <= inner.width as usize + 1
+        };
         let titles: Vec<String> = if fits(&full) {
             full
         } else {
@@ -1214,8 +1317,18 @@ impl App {
                 .iter()
                 .map(|(t, n)| format!("{} {n}", &t.name()[..3]))
                 .collect();
+            // Else only the open one says how many.
+            let open: Vec<String> = counts
+                .iter()
+                .map(|(t, n)| match *t == s.tab {
+                    true => format!("{} {n}", t.name()),
+                    false => t.name()[..3].to_string(),
+                })
+                .collect();
             if fits(&short) {
                 short
+            } else if fits(&open) {
+                open
             } else {
                 counts
                     .iter()

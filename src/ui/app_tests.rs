@@ -1135,3 +1135,94 @@ fn the_review_sidebar_shows_whole_words() {
         assert_eq!(cut, None, "at {width}\n{shown}");
     }
 }
+
+/// One paragraph with a footnote, a deletion, an insertion and a comment.
+fn reviewed() -> Document {
+    use crate::document::{Comment, Note, Revision, RevisionKind};
+    use crate::layout::test_util::run;
+    let change = |kind| {
+        Some(Revision {
+            kind,
+            author: "Ann".into(),
+            date: "2026-11-18T10:00:00Z".into(),
+        })
+    };
+    let mut runs = vec![
+        run("Start "),
+        run("1"),
+        run(" then "),
+        run("old"),
+        run("new"),
+        run(" and "),
+        run("doubtful"),
+        run(" end."),
+    ];
+    runs[1].meta.note = Some(0);
+    runs[3].meta.change = change(RevisionKind::Delete);
+    runs[4].meta.change = change(RevisionKind::Insert);
+    runs[6].meta.comments = vec![0];
+    let mut d = doc(vec![crate::document::DocumentElement::Paragraph { runs }]);
+    d.notes = vec![Note {
+        kind: crate::document::NoteKind::Footnote,
+        id: 1,
+        number: 1,
+        text: "A remark.".into(),
+        runs: Vec::new(),
+    }];
+    d.comments = vec![Comment {
+        author: "Bo".into(),
+        text: "Is this so?".into(),
+        ..Comment::default()
+    }];
+    d
+}
+
+#[test]
+fn changes_comments_and_notes_are_read_together() {
+    let mut s = Screen::sized(130, 30);
+    let tab = s
+        .app
+        .new_tab(reviewed(), Figures::default(), Startup::default());
+    s.app.show_in_front(tab);
+    s.draw();
+
+    // `]v` stops at each, and knows what it is.
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        s.keys("]v");
+        let tab = &s.app.tab;
+        let (sel, _) = tab.reader.selected(&tab.layout).unwrap();
+        seen.push(sel.target);
+    }
+    use crate::reader::review::Target::Review;
+    use crate::vim::ReviewKind as K;
+    assert_eq!(
+        seen,
+        [K::Note, K::Change, K::Change, K::Comment].map(Review)
+    );
+    s.keys("]v");
+    assert!(s.text().contains("No more changes, comments or notes"));
+    s.keys("[v");
+    let tab = &s.app.tab;
+    let (sel, _) = tab.reader.selected(&tab.layout).unwrap();
+    assert_eq!(sel.target, Review(K::Change));
+
+    // The sidebar opens on all of them, in the order of the text.
+    s.keys("R");
+    let shown = s.text();
+    let at = |words: &str| {
+        shown
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}\n{shown}"))
+    };
+    assert!(at("¹ Footnote") < at("✎ Deleted · Ann · 18 Nov 2026"));
+    assert!(at("✎ Deleted") < at("✎ Inserted"));
+    assert!(at("✎ Inserted") < at("❝ Comment · Bo"));
+    assert!(shown.contains("All 4"));
+
+    // And so does the list, where the kind can be typed.
+    s.keys("R fv");
+    assert!(s.text().contains("Changes, comments and notes 4/4"));
+    s.keys("inserted");
+    assert!(s.text().contains("✎ Inserted  new") && !s.text().contains("✎ Deleted"));
+}

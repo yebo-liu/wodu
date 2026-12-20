@@ -88,7 +88,8 @@ pub enum Motion {
     WindowMiddle,
     /// `L`
     WindowBottom,
-    /// `]c` `[c`, `]a` `[a`, `]r` `[r`, `]n` `[n`: the next or previous review mark.
+    /// `]c` `[c`, `]a` `[a`, `]r` `[r`, `]n` `[n`, `]v` `[v`: the next or
+    /// previous review mark.
     Review {
         kind: ReviewKind,
         forward: bool,
@@ -114,6 +115,8 @@ pub enum ReviewKind {
     Equation,
     /// A hyperlink (`u`, for URL).
     Link,
+    /// A change, a comment or a note, whichever comes first (`v`, for review).
+    Any,
 }
 
 /// The lists the leader menu's pickers show.
@@ -124,6 +127,8 @@ pub enum PickKind {
     Citations,
     Comments,
     Notes,
+    /// Changes, comments and notes together (`Space f v`).
+    Review,
     Links,
     /// Citations naming works the reference list lacks.
     Missing,

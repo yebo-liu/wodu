@@ -475,6 +475,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Review",
+        "]v [v next change, comment or note   Space f v the list of them all",
+    ),
+    (
+        "",
         "R opens it on the right   Space r r markup/final/original",
     ),
     (
