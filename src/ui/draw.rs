@@ -476,6 +476,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
+        "Space b r reopen the tabs of last time   (or wodu --last)",
+    ),
+    (
+        "",
         "Space b j by letter   q or Space b d close   Space b o others   :qa all",
     ),
     (

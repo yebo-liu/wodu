@@ -137,6 +137,14 @@ impl Use {
     }
 }
 
+/// Documents open in tabs, in their order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tabs {
+    pub files: Vec<PathBuf>,
+    /// Which of them was in front.
+    pub front: usize,
+}
+
 /// Global state manager for all documents
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StateManager {
@@ -145,6 +153,9 @@ pub struct StateManager {
     /// How much each document is used, by absolute path.
     #[serde(default)]
     uses: HashMap<String, Use>,
+    /// The tabs open when wodu last ended with more than one.
+    #[serde(default)]
+    pub last_tabs: Tabs,
 }
 
 impl StateManager {
@@ -153,6 +164,7 @@ impl StateManager {
         Self {
             documents: HashMap::new(),
             uses: HashMap::new(),
+            last_tabs: Tabs::default(),
         }
     }
 

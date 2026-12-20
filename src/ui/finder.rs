@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -234,6 +234,11 @@ impl App {
                 Config::config_file_path().map_or("the settings file".into(), |p| short(&p));
             format!("Set [library] folders in {settings} to search more")
         });
+        // Offered where wodu starts with nothing open.
+        let foot = match self.tab.blank {
+            true => self.reopen_hint().or(foot),
+            false => foot,
+        };
         let mut finder = Finder {
             list: ListBox::default(),
             entries: Vec::new(),
@@ -304,6 +309,12 @@ impl App {
         let Some(finder) = &mut self.finder else {
             return false;
         };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('r') {
+            self.close_finder();
+            self.reopen_tabs();
+            return false;
+        }
         match finder.list.key(key, finder.shown.len()) {
             ListAct::Nothing => {}
             ListAct::Typed => {

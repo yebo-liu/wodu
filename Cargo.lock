@@ -3107,6 +3107,7 @@ dependencies = [
  "rustix 1.0.8",
  "serde",
  "serde_json",
+ "signal-hook",
  "syntect",
  "terminal-colorsaurus",
  "tokio",

@@ -24,6 +24,8 @@ pub(super) enum Goes {
     Found(super::grep::Wanted),
     /// Behind the tab in front: the nth file on the command line.
     Behind(usize),
+    /// Among the tabs of last time: the nth, and whether it was in front.
+    Reopened { nth: usize, front: bool },
     /// Where a link in document `from` was followed, at this place.
     Here {
         from: PathBuf,
@@ -36,7 +38,10 @@ pub(super) enum Goes {
 impl Goes {
     /// The reader waits to see it.
     fn shown(&self) -> bool {
-        !matches!(self, Goes::Behind(_) | Goes::Again)
+        !matches!(
+            self,
+            Goes::Behind(_) | Goes::Again | Goes::Reopened { front: false, .. }
+        )
     }
 }
 
@@ -97,7 +102,7 @@ impl App {
         let path = absolute(path);
         let open = self.tabs().position(|t| same_file(t.path(), &path));
         if let Some(i) = open {
-            if matches!(goes, Goes::Front | Goes::At(_) | Goes::Found(_)) {
+            if !matches!(goes, Goes::Here { .. }) && goes.shown() {
                 self.go_to_tab(i);
             }
             if let Goes::Found(wanted) = goes {
@@ -235,7 +240,7 @@ impl App {
                     // Where the reader is, rather than what was last saved.
                     startup.saved = self.tab.saved_state(&self.cmd_history);
                 }
-                if goes != Goes::Again {
+                if !matches!(goes, Goes::Again | Goes::Reopened { .. }) {
                     self.count_opening(&loaded.path);
                 }
                 let mut tab = self.new_tab(document, figures, startup);
@@ -246,6 +251,10 @@ impl App {
                     // Another tab came to the front meanwhile.
                     Goes::Here { .. } => self.show_in_front(tab),
                     Goes::Front | Goes::At(_) | Goes::Found(_) => self.show_in_front(tab),
+                    Goes::Reopened { nth, front } => {
+                        tab.order = Some(nth);
+                        self.put_among(tab, front);
+                    }
                     Goes::Behind(n) => {
                         tab.order = Some(n);
                         if self.tab.blank {

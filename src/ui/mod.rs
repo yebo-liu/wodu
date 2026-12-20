@@ -22,6 +22,7 @@ mod tablist;
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -47,7 +48,7 @@ use crate::{
     keymap::{Action, KeyBinding, Keymap, KeymapPreset},
     layout::{DocLayout, LayoutOptions, Pos, Query, TextPos},
     reader::{Mode, Outcome, ReaderState},
-    state::{DocumentState, StateManager},
+    state::{DocumentState, StateManager, Tabs},
     vim::{hints, Command, Feed, LeaderCmd, Motion, PendingKind, Scroll, VimParser},
     widgets::Panel,
     Cli,
@@ -99,6 +100,10 @@ pub struct App {
     opener: Opener,
     /// Read and save reading positions at all (not in tests).
     persist: bool,
+    /// The tabs open when the first of those closed in a row was closed.
+    closing: Option<Tabs>,
+    /// The tabs of last time, where nothing is kept on disk.
+    last_tabs: Tabs,
     /// Open documents where they were left.
     restore: bool,
     default_review: crate::document::view::ViewMode,
@@ -187,6 +192,8 @@ impl App {
             tab_letters: false,
             opener: Opener::default(),
             persist: true,
+            closing: None,
+            last_tabs: Tabs::default(),
             restore: cli.restore_position || config.display.restore_position(),
             default_review: review,
             scrolloff,
@@ -613,9 +620,17 @@ impl App {
 
     /// Act on a reader outcome; true means quit.
     fn handle_outcome(&mut self, outcome: Outcome) -> bool {
+        if outcome != Outcome::Quit {
+            self.closing = None;
+        }
         match outcome {
             Outcome::None => {}
-            Outcome::Quit => return self.close_tab(),
+            Outcome::Quit => {
+                if self.closing.is_none() {
+                    self.closing = Some(self.open_tabs());
+                }
+                return self.close_tab();
+            }
             Outcome::Yank(text) => {
                 let what = match text.lines().count() {
                     0 | 1 => format!("{} characters yanked", text.chars().count()),
@@ -821,16 +836,35 @@ impl App {
 
     /// Save where the reader is in `tabs` for next time (errors are ignored).
     fn save_tabs(&self, tabs: &[&DocTab]) {
+        let tabs = tabs.iter().copied();
+        let places = self.places(tabs);
+        Kept {
+            places,
+            ..Kept::default()
+        }
+        .save();
+    }
+
+    /// What to keep when wodu ends now.
+    fn kept(&self) -> Kept {
         if !self.persist {
-            return;
+            return Kept::default();
         }
-        let mut manager = StateManager::load().unwrap_or_default();
-        for tab in tabs.iter().filter(|t| !crate::piped::is_piped(t.path())) {
-            if let Some(state) = tab.saved_state(&self.cmd_history) {
-                manager.set_state(tab.path(), state);
-            }
+        Kept {
+            places: self.places(self.tabs()),
+            // Those closed one after the other to quit count as open.
+            tabs: self.closing.clone().unwrap_or_else(|| self.open_tabs()),
         }
-        let _ = manager.save();
+    }
+
+    /// Where the reader is in each of `tabs`.
+    fn places<'a>(&self, tabs: impl Iterator<Item = &'a DocTab>) -> Vec<(PathBuf, DocumentState)> {
+        if !self.persist {
+            return Vec::new();
+        }
+        tabs.filter(|t| !crate::piped::is_piped(t.path()))
+            .filter_map(|t| Some((t.path().to_path_buf(), t.saved_state(&self.cmd_history)?)))
+            .collect()
     }
 
     /// Show the first document and load the others named with it.
@@ -890,6 +924,8 @@ pub enum Opening {
     Finder(Option<PathBuf>),
     /// The conversations with Claude Code.
     Conversations,
+    /// The tabs of last time.
+    LastTabs,
 }
 
 pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<()> {
@@ -952,9 +988,13 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
             app.open_finder(folder.unwrap_or(Scope::Library));
         }
         Opening::Conversations => app.open_finder(Scope::Conversations),
+        Opening::LastTabs => app.reopen_tabs(),
     }
-    let res = run_app(&mut terminal, &mut app);
-    app.save_tabs(&app.tabs().collect::<Vec<_>>());
+    let kept = Arc::new(Mutex::new(app.kept()));
+    #[cfg(unix)]
+    keep_when_ended(kept.clone());
+    let res = run_app(&mut terminal, &mut app, &kept);
+    app.kept().save();
 
     disable_raw_mode()?;
     execute!(
@@ -972,7 +1012,60 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
 
 /// Draw, then wait for input; every event already waiting is handled before
 /// the next frame, so a held key never queues up frames.
-fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
+/// What is kept on disk for the next time.
+#[derive(Default)]
+struct Kept {
+    places: Vec<(PathBuf, DocumentState)>,
+    tabs: Tabs,
+}
+
+impl Kept {
+    fn save(self) {
+        if self.places.is_empty() && self.tabs.files.len() < 2 {
+            return;
+        }
+        let mut manager = StateManager::load().unwrap_or_default();
+        for (path, state) in self.places {
+            manager.set_state(&path, state);
+        }
+        // One document is soon found again: the tabs before it are not lost.
+        if self.tabs.files.len() > 1 {
+            manager.last_tabs = self.tabs;
+        }
+        let _ = manager.save();
+    }
+}
+
+/// Keep `kept`, and end, when the terminal window is closed or wodu is told
+/// to end. On a thread of its own: reading keys never returns once the window
+/// is gone.
+#[cfg(unix)]
+fn keep_when_ended(kept: Arc<Mutex<Kept>>) {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGHUP, SIGTERM]) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let Some(signal) = signals.forever().next() else {
+            return;
+        };
+        if let Ok(mut kept) = kept.lock() {
+            std::mem::take(&mut *kept).save();
+        }
+        crate::image_extractor::remove_run_dir();
+        if signal == SIGTERM {
+            let _ = disable_raw_mode();
+            let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+        }
+        std::process::exit(128 + signal);
+    });
+}
+
+fn run_app<B: Backend>(
+    terminal: &mut Terminal<B>,
+    app: &mut App,
+    kept: &Mutex<Kept>,
+) -> Result<()> {
     let mut dirty = true;
     loop {
         dirty |= app.tick();
@@ -985,6 +1078,11 @@ fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> 
         if dirty || animating || was_animating {
             terminal.draw(|f| draw::draw(f, app))?;
             dirty = false;
+            if !animating {
+                if let Ok(mut kept) = kept.lock() {
+                    *kept = app.kept();
+                }
+            }
         }
         let wait = if app.tab.anim.is_some() {
             Duration::from_millis(16)

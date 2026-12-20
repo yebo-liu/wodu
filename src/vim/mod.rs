@@ -205,6 +205,8 @@ pub enum LeaderCmd {
     LastTab,
     /// `Space b o`
     CloseOtherTabs,
+    /// Open the tabs of the last time again (`Space b r`).
+    LastTabs,
     /// `Space f f`: find a file in the library folders.
     FindFile,
     /// `Space f b`: find a file in this document's folder.

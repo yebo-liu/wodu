@@ -97,7 +97,10 @@ impl Screen {
                 '\x1b' => KeyCode::Esc,
                 c => KeyCode::Char(c),
             };
-            let key = KeyEvent::new(code, KeyModifiers::NONE);
+            let key = match c {
+                '\x12' => KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+                _ => KeyEvent::new(code, KeyModifiers::NONE),
+            };
             if self.app.handle_event(Event::Key(key)) {
                 return true;
             }
@@ -1330,4 +1333,53 @@ fn a_diagram_is_drawn_and_copied_as_its_code() {
     assert!(s.text().contains("flowchart LR"), "{}", s.text());
     s.keys(":set diagrams\r");
     assert!(s.text().contains("│ Survey │"), "{}", s.text());
+}
+
+#[test]
+fn the_tabs_of_last_time_open_again() {
+    let dir = Folder::new("last");
+    let mut s = Screen::reading(&dir.note("a.md", "# First"));
+    for name in ["b.md", "c.md"] {
+        let path = dir.note(name, "# Next");
+        s.keys(&format!(":e {}\r", path.display()));
+        s.settle();
+    }
+    s.keys("J");
+    assert_eq!(s.front(), "b.md");
+    let open = s.app.open_tabs();
+    assert_eq!((open.files.len(), open.front), (3, 1));
+    // Closed one after the other, they were all open when wodu ended.
+    assert!(!s.keys("q"));
+    assert!(!s.keys("q"));
+    assert!(s.keys("q"));
+    assert_eq!(s.app.closing, Some(open.clone()));
+
+    // In the order they had, with the same one in front.
+    let mut s = library(&dir);
+    s.app.last_tabs = open.clone();
+    s.keys(" ff");
+    s.settle();
+    assert!(
+        s.text()
+            .contains("Ctrl-r reopens the last 3 tabs: a.md, b.md, c.md"),
+        "{}",
+        s.text()
+    );
+    s.keys("\x12");
+    s.settle();
+    assert_eq!(s.app.open_tabs(), open);
+    assert_eq!(s.front(), "b.md");
+
+    // After what is open; a file that is gone is left out.
+    std::fs::remove_file(&open.files[2]).unwrap();
+    let mut s = Screen::reading(&dir.note("d.md", "# Other"));
+    s.app.last_tabs = open;
+    s.keys(" br");
+    s.settle();
+    let names = s.app.tab_names();
+    assert_eq!(names, ["d.md", "a.md", "b.md"]);
+    assert_eq!(s.front(), "b.md");
+    // Closing one and reading on is not quitting.
+    s.keys("qj");
+    assert_eq!(s.app.closing, None);
 }

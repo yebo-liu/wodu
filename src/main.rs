@@ -49,6 +49,10 @@ struct Cli {
     #[arg(long, value_name = "TITLE", default_value = "piped")]
     name: String,
 
+    /// Open the tabs that were open when wodu last ended
+    #[arg(long, conflicts_with_all = ["files", "export"])]
+    last: bool,
+
     /// Start with the outline open
     #[arg(short, long, global = true)]
     outline: bool,
@@ -235,6 +239,12 @@ async fn main() -> Result<()> {
 
 /// Show what the command line names, or export it.
 async fn open(mut cli: Cli, cfg: config::Config) -> Result<()> {
+    if cli.last {
+        cli.images = !cli.no_images && (cli.images || cfg.display.images);
+        let result = ui::run_viewer(ui::Opening::LastTabs, &cli, &cfg).await;
+        image_extractor::remove_run_dir();
+        return result;
+    }
     // `wodu` alone and `wodu folder` open the file finder.
     let folder = match &cli.files[..] {
         [] => Some(None),

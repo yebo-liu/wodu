@@ -58,6 +58,7 @@ Coming from mauna, as wodu was called for a day, or from doxx? wodu copies your 
 wodu manuscript.docx            # one document
 wodu draft.docx notes.md        # each in a tab
 wodu                            # find one by name
+wodu --last                     # the tabs open last time
 ```
 
 | Press | To |
@@ -179,6 +180,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `Space b b` | Back to the tab used before this one |
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
 | `Space b o` | Close the other tabs |
+| `Space b r` | Reopen the tabs of last time, each where you left it; `Ctrl-r` in the finder that `wodu` opens, or `wodu --last` |
 | `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
 | `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
 | `:qa` | Quit with every tab |
@@ -279,7 +281,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `m` Mermaid diagrams drawn, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
 | `Space ,` | Open tabs |
-| `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others |
+| `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others, `r` reopen last time's |
 | `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
 </details>

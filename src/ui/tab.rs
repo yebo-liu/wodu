@@ -20,7 +20,7 @@ use crate::document::view::ViewMode;
 use crate::document::{generate_outline, Document, DocumentMetadata, OutlineItem};
 use crate::layout::{DocLayout, Pos};
 use crate::reader::{place, ReaderState};
-use crate::state::DocumentState;
+use crate::state::{DocumentState, StateManager, Tabs};
 use crate::theme::Background;
 
 /// Letters on the tabs (`Space b j`), first tab first.
@@ -478,6 +478,85 @@ impl App {
             .position(|t| t.order > tab.order)
             .unwrap_or(self.after.len());
         self.after.insert(at, tab);
+    }
+
+    /// Put `tab` where it was among those opened again with it, behind the
+    /// one in front unless it is to be in front itself.
+    pub(super) fn put_among(&mut self, mut tab: DocTab, front: bool) {
+        if self.tab.blank {
+            return self.show_in_front(tab);
+        }
+        tab.seat = self.new_seat();
+        let at = self.tabs().position(|t| t.order > tab.order);
+        let at = at.unwrap_or(self.tab_count());
+        match at.checked_sub(self.before.len() + 1) {
+            Some(after) => self.after.insert(after, tab),
+            None => self.before.insert(at, tab),
+        }
+        if front {
+            self.go_to_tab(at);
+        }
+    }
+
+    /// The files in tabs that can be opened again.
+    pub(super) fn open_tabs(&self) -> Tabs {
+        let lasts = |t: &&DocTab| !t.blank && !crate::piped::is_piped(t.path());
+        let before = self.before.iter().filter(lasts).count();
+        let files: Vec<PathBuf> = self
+            .tabs()
+            .filter(lasts)
+            .map(|t| super::open::absolute(t.path()))
+            .collect();
+        Tabs {
+            front: before.min(files.len().saturating_sub(1)),
+            files,
+        }
+    }
+
+    /// The tabs of last time whose files are still there and not open.
+    fn last_tabs(&self) -> Vec<(PathBuf, bool)> {
+        let tabs = match self.persist {
+            true => StateManager::load().unwrap_or_default().last_tabs,
+            false => self.last_tabs.clone(),
+        };
+        let front = tabs.front;
+        let files = tabs.files.into_iter().enumerate();
+        files
+            .map(|(i, file)| (file, i == front))
+            .filter(|(file, _)| file.exists())
+            .collect()
+    }
+
+    /// Open the tabs of last time, after those that are open.
+    pub(super) fn reopen_tabs(&mut self) {
+        let last = self.last_tabs();
+        if last.is_empty() {
+            self.message = Some("No tabs from last time".into());
+            // Nothing is open behind the finder it was asked in.
+            if self.tab.blank {
+                self.open_finder(super::Scope::Library);
+            }
+            return;
+        }
+        let first = self
+            .tabs()
+            .filter_map(|t| t.order)
+            .max()
+            .map_or(0, |n| n + 1);
+        for (nth, (file, front)) in last.into_iter().enumerate() {
+            let nth = first + nth;
+            self.open_path(&file, super::Goes::Reopened { nth, front });
+        }
+    }
+
+    /// What `Ctrl-r` in the finder would open.
+    pub(super) fn reopen_hint(&self) -> Option<String> {
+        let last = self.last_tabs();
+        let names: Vec<String> = last.iter().map(|t| super::open::file_name(&t.0)).collect();
+        (!names.is_empty()).then(|| {
+            let n = names.len();
+            format!("Ctrl-r reopens the last {n} tabs: {}", names.join(", "))
+        })
     }
 
     /// Close the tab in front; true when it was the last, to quit.
