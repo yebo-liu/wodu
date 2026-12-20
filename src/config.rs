@@ -129,6 +129,9 @@ pub struct DisplayConfig {
     /// Equations as LaTeX, not as they are read (`:set latex`).
     #[serde(default)]
     pub latex: bool,
+    /// Mermaid diagrams drawn (`:set diagrams`). On when not set.
+    #[serde(default)]
+    pub diagrams: Option<bool>,
 }
 
 impl DisplayConfig {
@@ -144,6 +147,10 @@ impl DisplayConfig {
 
     pub fn smooth_scroll(&self) -> bool {
         self.smooth_scroll.unwrap_or(true)
+    }
+
+    pub fn diagrams(&self) -> bool {
+        self.diagrams.unwrap_or(true)
     }
 
     pub fn restore_position(&self) -> bool {

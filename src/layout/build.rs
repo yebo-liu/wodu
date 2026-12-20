@@ -18,6 +18,7 @@ use crate::document::{
     TableData, TextAlignment, TextFormatting, Token,
 };
 use crate::maths::{self, is_equation_line};
+use crate::mermaid;
 
 /// Before an equation.
 const MATHS: &str = "📐 ";
@@ -795,6 +796,31 @@ impl Builder<'_> {
         self.blank();
     }
 
+    /// A diagram drawn in `rows`, which `source` is the code of.
+    fn diagram(&mut self, index: usize, rows: &[String], source: &str) {
+        let block = self.begin_block(index, BlockKind::Code, rows.join("\n"), true);
+        self.out.blocks[block].source = Some(source.to_string());
+        let dim = self.style(Color::DarkGray);
+        let bar = self.style(Color::Cyan);
+        let mut ch = 0;
+        for row in rows {
+            let mut lb = self.line();
+            for g in row.graphemes(true) {
+                let style = match mermaid::part(g) {
+                    mermaid::Part::Line => dim,
+                    mermaid::Part::Bar => bar,
+                    mermaid::Part::Word => Style::default(),
+                };
+                lb.push_grapheme(g, style, Some(ch));
+                ch += g.chars().count();
+            }
+            ch += 1;
+            self.push(lb, LineKind::Text, Some(block));
+        }
+        self.end_block(block);
+        self.blank();
+    }
+
     /// Source code: each line as it is, cut into more when it is too long.
     fn code(
         &mut self,
@@ -808,10 +834,19 @@ impl Builder<'_> {
             false => Style::default(),
         };
         let dim = self.style(Color::DarkGray);
+        let mut note = "";
+        if self.opts.diagrams && mermaid::is_mermaid(language) {
+            match &*mermaid::draw(text, self.width as usize) {
+                Ok(rows) => return self.diagram(index, rows, text),
+                Err(mermaid::Why::Wide) => note = " · wider than the window",
+                Err(mermaid::Why::Unknown) => {}
+            }
+        }
         let block = self.begin_block(index, BlockKind::Code, text.to_string(), true);
         if let Some(language) = language {
             let mut lb = self.line();
             lb.push(language, dim, None);
+            lb.push(note, dim, None);
             self.push(lb, LineKind::Text, Some(block));
         }
         // The style of each character, from the stretches.

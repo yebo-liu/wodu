@@ -167,6 +167,8 @@ pub enum UiToggle {
     RelativeNumber,
     /// Equations as LaTeX (`Space u e`).
     Latex,
+    /// Mermaid diagrams drawn (`Space u m`).
+    Diagrams,
 }
 
 /// Commands only the leader menu (`Space`) reaches.

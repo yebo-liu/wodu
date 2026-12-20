@@ -1,6 +1,6 @@
 //! Selections and text objects as source ranges, and the text they cover.
 
-use crate::layout::{DocLayout, Pos, TextPos};
+use crate::layout::{BlockKind, DocLayout, Pos, TextPos};
 use crate::vim::{TextObject, VisualKind};
 
 use super::text;
@@ -25,10 +25,11 @@ pub fn text(l: &DocLayout, a: TextPos, b: TextPos) -> String {
         if let Some(prev) = prev_element {
             out.push_str(if prev == block.element { "\n" } else { "\n\n" });
         }
-        let drawn = block.equation && block.chars.contains(&'\n');
+        let drawn =
+            (block.equation || block.kind == BlockKind::Code) && block.chars.contains(&'\n');
         match &block.source {
             // Part of a drawing is of no use.
-            Some(latex) if drawn || (start == 0 && end + 1 == block.len) => out.push_str(latex),
+            Some(source) if drawn || (start == 0 && end + 1 == block.len) => out.push_str(source),
             _ => out.extend(&block.chars[start..=end]),
         }
         prev_element = Some(block.element);

@@ -18,6 +18,7 @@ pub mod image_extractor;
 mod keymap;
 mod layout;
 mod maths;
+mod mermaid;
 mod piped;
 mod reader;
 mod state;

@@ -14,6 +14,7 @@ pub mod image_extractor;
 pub mod keymap;
 pub mod layout;
 pub mod maths;
+pub mod mermaid;
 pub mod reader;
 pub mod terminal_image;
 pub mod theme;

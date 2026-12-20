@@ -107,8 +107,8 @@ pub struct Block {
     pub para_start: bool,
     /// An equation that stands by itself, with its number or without.
     pub equation: bool,
-    /// What is copied for the whole of an equation: its LaTeX, where `text`
-    /// is something else.
+    /// What is copied for the whole of an equation or a diagram: its LaTeX or
+    /// its code, where `text` is something else.
     pub source: Option<String>,
     /// Inside a closed fold: `lines` is empty, at the closed heading's first line.
     pub hidden: bool,
@@ -154,6 +154,8 @@ pub struct LayoutOptions {
     pub tallest: u16,
     /// Show maths as LaTeX, not as it is read.
     pub latex: bool,
+    /// Draw Mermaid diagrams, not show their code.
+    pub diagrams: bool,
     /// Element indices of headings whose section is folded (closed).
     pub folds: HashSet<usize>,
 }

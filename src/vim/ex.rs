@@ -97,6 +97,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     opt("number", "nu", OptKind::Bool),
     opt("relativenumber", "rnu", OptKind::Bool),
     opt("latex", "latex", OptKind::Bool),
+    opt("diagrams", "dia", OptKind::Bool),
 ];
 
 const fn opt(name: &'static str, short: &'static str, kind: OptKind) -> OptionSpec {
@@ -580,6 +581,7 @@ mod tests {
                 ("number", "nu", OptKind::Bool),
                 ("relativenumber", "rnu", OptKind::Bool),
                 ("latex", "latex", OptKind::Bool),
+                ("diagrams", "dia", OptKind::Bool),
             ]
         );
         for o in OPTIONS {
@@ -731,6 +733,7 @@ mod tests {
             lines(&[
                 "set background",
                 "set color",
+                "set diagrams",
                 "set foldlevel",
                 "set images",
                 "set latex",
@@ -747,6 +750,7 @@ mod tests {
             complete("set no"),
             lines(&[
                 "set nocolor",
+                "set nodiagrams",
                 "set noimages",
                 "set nolatex",
                 "set nonumber",

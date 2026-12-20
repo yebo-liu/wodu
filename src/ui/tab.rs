@@ -96,6 +96,7 @@ pub(super) struct Look {
     pub background: Background,
     pub images: bool,
     pub latex: bool,
+    pub diagrams: bool,
 }
 
 impl DocTab {

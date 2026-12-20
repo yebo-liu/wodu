@@ -144,6 +144,8 @@ pub struct App {
     pub(super) number: bool,
     /// Equations as LaTeX.
     latex: bool,
+    /// Mermaid diagrams drawn.
+    diagrams: bool,
     pub(super) relative_number: bool,
     /// Dark or light terminal (`:set background`).
     pub(super) background: crate::theme::Background,
@@ -216,6 +218,7 @@ impl App {
             color: cli.color || config.display.color(),
             number: config.display.number,
             latex: config.display.latex,
+            diagrams: config.display.diagrams(),
             relative_number: config.display.relative_number,
             background: crate::theme::background(config.display.background.as_deref()),
             max_width: config.display.max_width.filter(|w| *w > 0),
@@ -244,6 +247,7 @@ impl App {
             background: self.background,
             images: self.images,
             latex: self.latex,
+            diagrams: self.diagrams,
         }
     }
 
@@ -302,6 +306,7 @@ impl App {
             },
             tallest: figures::tallest(text.height),
             latex: self.latex,
+            diagrams: self.diagrams,
             folds: self.tab.reader.folds.iter().copied().collect(),
         };
         DocLayout::build(&self.tab.document, text.width, &opts)
@@ -919,6 +924,15 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
         }
         return Ok(());
     }
+
+    // What a thread says when it comes to grief over a file would be written
+    // across the page.
+    let say = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some("main") {
+            say(info);
+        }
+    }));
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();

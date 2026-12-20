@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/yebo-liu/wodu?style=for-the-badge)](https://github.com/yebo-liu/wodu/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.89%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.92%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
 **A quiet reader for Word documents and Markdown notes, in the terminal.**
 
@@ -40,7 +40,7 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/wodu/releases/
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/yebo-liu/wodu/releases/latest/download/wodu-installer.ps1 | iex"
 ```
 
-**From source**, with Rust 1.89 or later:
+**From source**, with Rust 1.92 or later:
 
 ```bash
 cargo install wodu --locked
@@ -149,6 +149,7 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 | `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
+| ```` ```mermaid ```` | The diagram, drawn with lines and letters; copying it gives its code, and `Space u m` shows the code |
 | `$x^2$`, `$$…$$` | Maths, drawn as Word's equations are: `\alpha^2` as α², fractions and matrices on lines of their own |
 
 Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines.
@@ -275,7 +276,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` `v` sidebar on changes, comments, or both with the notes, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
-| `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
+| `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `m` Mermaid diagrams drawn, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
 | `Space ,` | Open tabs |
 | `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others |
@@ -363,6 +364,7 @@ background = "auto"     # "auto" asks the terminal; "light" or "dark" to choose
 number = false          # line numbers beside the text (:set number, Space u l)
 relative_number = false # numbers counted from the cursor (:set relativenumber, Space u L)
 latex = false           # equations as LaTeX, not drawn (:set latex, Space u e)
+diagrams = true         # Mermaid diagrams drawn, not as code (:set diagrams, Space u m)
 
 [library]
 folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder wodu started in
@@ -450,7 +452,8 @@ wodu paper.docx --export ansi | less -R             # coloured text in a pager
 - Pictures in the table cells of a Markdown file are shown by name only.
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.
 - The AGU template's caption style carries an outline level, so its captions appear as headings.
-- An equation with LaTeX in it that wodu does not know is shown as LaTeX. Mermaid diagrams and Dataview queries are shown as code.
+- An equation with LaTeX in it that wodu does not know is shown as LaTeX. Dataview queries are shown as code.
+- A Mermaid diagram wider than the window is shown as code: make the window wider, or the text smaller.
 
 ## Development
 

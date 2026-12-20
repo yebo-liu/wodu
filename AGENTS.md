@@ -28,6 +28,7 @@ src/
 ├── ansi.rs              # ANSI color export
 ├── equation.rs          # OMML to Unicode text (library only)
 ├── maths/               # LaTeX maths drawn as symbols, on one line or on several
+├── mermaid.rs           # Mermaid diagrams drawn with lines (mermaid-text)
 ├── image_extractor.rs   # Image extraction from DOCX
 ├── terminal_image.rs    # Terminal image rendering
 ├── keymap/              # Keymap presets (default, vim, less) and bindings

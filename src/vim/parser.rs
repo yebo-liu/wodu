@@ -699,6 +699,7 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('u'), 'c') => run(L::Toggle(UiToggle::Color)),
         (Some('u'), 'i') => run(L::Toggle(UiToggle::Images)),
         (Some('u'), 'e') => run(L::Toggle(UiToggle::Latex)),
+        (Some('u'), 'm') => run(L::Toggle(UiToggle::Diagrams)),
         (Some('u'), 'l') => run(L::Toggle(UiToggle::Number)),
         (Some('u'), 'L') => run(L::Toggle(UiToggle::RelativeNumber)),
         (Some('u'), 'h') => run(L::Toggle(UiToggle::Highlight)),

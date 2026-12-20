@@ -1306,3 +1306,28 @@ fn words_found_in_a_comment_lead_to_what_it_is_about() {
     s.keys("\r");
     assert!(s.text().contains("Is this so?"), "{}", s.text());
 }
+
+#[test]
+fn a_diagram_is_drawn_and_copied_as_its_code() {
+    let dir = Folder::new("diagram");
+    let code = "flowchart LR\n  A[Survey] --> B[Map]";
+    let text = format!("Before\n\n```mermaid\n{code}\n```\n\nAfter");
+    let mut s = Screen::reading(&dir.note("a.md", &text));
+    assert!(s.text().contains("│ Survey │"), "{}", s.text());
+    assert!(!s.text().contains("flowchart"), "{}", s.text());
+    let l = &s.app.tab.layout;
+    let at = |words: &str| {
+        let block = l.blocks.iter().position(|b| b.text.contains(words));
+        crate::layout::TextPos {
+            block: block.unwrap(),
+            ch: 3,
+        }
+    };
+    let copied = crate::reader::select::text(l, at("Survey"), at("Survey"));
+    assert_eq!(copied, code);
+
+    s.keys(" um");
+    assert!(s.text().contains("flowchart LR"), "{}", s.text());
+    s.keys(":set diagrams\r");
+    assert!(s.text().contains("│ Survey │"), "{}", s.text());
+}

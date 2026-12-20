@@ -7,12 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [Unreleased]
-
 ### Added
 
 - **Search inside files.** `Space f s` finds the paragraphs that have every word you type, in all the Word and Markdown files of your library, and `Space f S` in those of this folder. `Enter` opens the document at that place; `Space f r` brings the list back.
+- **Mermaid diagrams drawn**, with lines and letters, in Markdown: flowcharts, sequence, state, class and ER diagrams, Gantt and pie charts, and more. A copied diagram is its code, and `Space u m` shows the code. One that is wider than the window stays code.
 - **Changes, comments and notes together.** The review sidebar (`R`) opens on all of them in the order of the text, each with its kind, author and date, as Word's reviewing pane does. `]v` and `[v` go to the next and previous one, whatever it is, and `Space f v` lists them. The tabs and keys for one kind are as they were.
+
+### Changed
+- Building from source needs Rust 1.92
 
 ## [0.4.0] - 2026-12-20
 

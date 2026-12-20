@@ -197,6 +197,7 @@ const LEADER_UI: &[Hint] = &[
     h("c", "Colour"),
     h("i", "Pictures"),
     h("e", "Equations as LaTeX"),
+    h("m", "Mermaid diagrams drawn"),
     h("l", "Line numbers"),
     h("L", "Relative line numbers"),
     h("h", "Search highlights"),
