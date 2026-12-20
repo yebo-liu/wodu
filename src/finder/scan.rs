@@ -18,6 +18,8 @@ const SKIPPED: &[&str] = &["node_modules", "target"];
 pub struct Found {
     pub path: PathBuf,
     pub modified: Option<SystemTime>,
+    /// Shown in place of the file's own name and folder.
+    pub shown_as: Option<(String, String)>,
 }
 
 /// Folders being read. Dropping it stops the reading.
@@ -72,6 +74,7 @@ pub fn start(roots: Vec<PathBuf>, skip: Vec<String>) -> Scan {
                     let found = Found {
                         modified: entry.metadata().ok().and_then(|m| m.modified().ok()),
                         path: entry.into_path(),
+                        shown_as: None,
                     };
                     if send.send(found).is_err() {
                         return WalkState::Quit;
@@ -81,12 +84,7 @@ pub fn start(roots: Vec<PathBuf>, skip: Vec<String>) -> Scan {
             })
         });
     });
-    Scan {
-        receive,
-        stop,
-        done: false,
-        seen: HashSet::new(),
-    }
+    Scan::of(receive, stop)
 }
 
 /// A link named like a document that leads to a folder.
@@ -95,6 +93,17 @@ fn leads_to_folder(path: &Path) -> bool {
 }
 
 impl Scan {
+    /// What `receive` gives out, until all its senders are gone. Whoever
+    /// sends stops when `stop` is set.
+    pub fn of(receive: Receiver<Found>, stop: Arc<AtomicBool>) -> Self {
+        Scan {
+            receive,
+            stop,
+            done: false,
+            seen: HashSet::new(),
+        }
+    }
+
     /// The files found since the last call.
     pub fn poll(&mut self) -> Vec<Found> {
         let mut found = Vec::new();

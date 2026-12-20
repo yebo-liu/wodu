@@ -36,9 +36,15 @@ pub fn read(name: &str) -> Result<PathBuf> {
 }
 
 /// Keep a document for this run under `name`.
-pub fn keep(name: &str, bytes: &[u8]) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir())?;
-    let path = dir().join(format!("{}.{}", file_stem(name), extension(bytes)));
+fn keep(name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    keep_in("", name, bytes)
+}
+
+/// The same, in a folder of its own: others may have its name.
+pub fn keep_in(folder: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let dir = dir().join(folder);
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{}.{}", file_stem(name), extension(bytes)));
     replace(&path, bytes)?;
     Ok(path)
 }

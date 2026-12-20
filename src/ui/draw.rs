@@ -455,6 +455,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
+        "Space f i a conversation with Claude Code   (wodu claude: the last one)",
+    ),
+    (
+        "",
         "finding: letters in order   'word exact   !word without   ^start  end$",
     ),
     (

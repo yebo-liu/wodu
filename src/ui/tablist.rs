@@ -68,7 +68,10 @@ impl App {
         let roots = self.library.roots();
         let row = |t: &DocTab| {
             let path = super::open::absolute(t.path());
-            let folder = path.parent().map(|f| from_root(f, &roots));
+            let folder = path
+                .parent()
+                .filter(|_| !crate::piped::is_piped(&path))
+                .map(|f| from_root(f, &roots));
             let name = super::open::file_name(&path);
             let mut entry = Entry::new(path, &name, &folder.unwrap_or_default());
             // Between 0 and 1: the last used first.

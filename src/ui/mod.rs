@@ -852,6 +852,8 @@ pub enum Opening {
     },
     /// The file finder, on this folder or (None) the library.
     Finder(Option<PathBuf>),
+    /// The conversations with Claude Code.
+    Conversations,
 }
 
 pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<()> {
@@ -904,6 +906,7 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
             let folder = folder.map(|f| Scope::Folder(open::absolute(&f)));
             app.open_finder(folder.unwrap_or(Scope::Library));
         }
+        Opening::Conversations => app.open_finder(Scope::Conversations),
     }
     let res = run_app(&mut terminal, &mut app);
     app.save_tabs(&app.tabs().collect::<Vec<_>>());

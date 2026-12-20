@@ -231,6 +231,7 @@ impl App {
             LeaderCmd::LastTab => self.last_tab(),
             LeaderCmd::CloseOtherTabs => self.close_other_tabs(),
             LeaderCmd::FindFile => self.open_finder(super::Scope::Library),
+            LeaderCmd::FindConversation => self.open_finder(super::Scope::Conversations),
             LeaderCmd::FindInFolder => {
                 let scope = self.this_folder();
                 self.open_finder(scope);

@@ -347,6 +347,7 @@ fn the_selection_stays_on_its_file_while_files_come_in() {
     finder.add(crate::finder::scan::Found {
         path: newest,
         modified: Some(std::time::SystemTime::now() + Duration::from_secs(60)),
+        shown_as: None,
     });
     finder.sort();
     s.draw();

@@ -77,7 +77,7 @@ wodu                            # find one by name
 
 ```bash
 wodu claude                  # the last conversation in this folder
-wodu claude --list           # the conversations held here
+wodu claude --list           # choose from all of them, this folder's first
 wodu claude figure colours   # the one with these words in its title
 ```
 
@@ -85,7 +85,7 @@ wodu claude figure colours   # the one with these words in its title
   <img src="assets/claude.png" alt="A conversation with Claude Code: every question and the parts of each answer in the outline on the left, the table in the first answer on the right" width="800">
 </div>
 
-Each message you sent is a heading, with the answer Claude ended on below it; the tools it used and their output are left out. It opens at your newest message and grows while Claude works. `wodu claude --pid PID` opens the conversation of a running Claude Code, to bind to a key in your terminal.
+Each message you sent is a heading, with the answer Claude ended on below it; the tools it used and their output are left out. It opens at your newest message and grows while Claude works. `Space f i` finds another conversation from inside wodu. `wodu claude --pid PID` opens the conversation of a running Claude Code, to bind to a key in your terminal.
 
 For any other agent, pipe the answer in:
 
@@ -172,6 +172,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 |------|--------|
 | `Space f f`, `Space Space` | Find a file in your library folders |
 | `Space f b` | Find a file in this document's folder and below |
+| `Space f i` | Find a conversation with Claude Code, by its title or folder |
 | `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
 | `Space b b` | Back to the tab used before this one |
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
@@ -266,7 +267,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space /` | All keys |
 | `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
-| `Space f` + key | Files: `f` in the library, `b` in this folder. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
+| `Space f` + key | Files: `f` in the library, `b` in this folder, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` sidebar on changes, comments, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |

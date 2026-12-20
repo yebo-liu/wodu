@@ -643,6 +643,7 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
 
         (Some('f'), 'f') => run(L::FindFile),
         (Some('f'), 'b') => run(L::FindInFolder),
+        (Some('f'), 'i') => run(L::FindConversation),
         (Some('f'), 'h') => pick(PickKind::Headings),
         (Some('f'), 'g') => pick(PickKind::Captions),
         (Some('f'), 'c') => pick(PickKind::Citations),
@@ -1302,6 +1303,7 @@ mod tests {
         assert_eq!(n("  "), tab(LeaderCmd::FindFile));
         assert_eq!(n(" ff"), tab(LeaderCmd::FindFile));
         assert_eq!(n(" fb"), tab(LeaderCmd::FindInFolder));
+        assert_eq!(n(" fi"), tab(LeaderCmd::FindConversation));
         assert_eq!(last_key_in(KeyMode::Cursor, key('K')), cmd(Command::Popup));
         // Cursor motions and the old keys are not normal mode's.
         for s in ["w", "e", "b", "0", "$", "H", "s", "S", "u", "ge", "x"] {

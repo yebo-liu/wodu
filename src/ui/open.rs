@@ -18,6 +18,8 @@ use crate::reader::Mode;
 pub(super) enum Goes {
     /// In a new tab, in front.
     Front,
+    /// The same, at this place in it.
+    At(Option<String>),
     /// Behind the tab in front: the nth file on the command line.
     Behind(usize),
     /// Where a link in document `from` was followed, at this place.
@@ -86,7 +88,7 @@ impl App {
         let path = absolute(path);
         let open = self.tabs().position(|t| same_file(t.path(), &path));
         if let Some(i) = open {
-            if goes == Goes::Front {
+            if matches!(goes, Goes::Front | Goes::At(_)) {
                 self.go_to_tab(i);
             }
             return;
@@ -100,7 +102,7 @@ impl App {
         if !path.exists() {
             return self.cannot_open(format!("File not found: {}", path.display()));
         }
-        let seen = matches!(goes, Goes::Front | Goes::Here { .. });
+        let seen = matches!(goes, Goes::Front | Goes::At(_) | Goes::Here { .. });
         if seen {
             self.message = Some(format!("Opening {}…", file_name(&path)));
             self.message_is_error = false;
@@ -193,13 +195,13 @@ impl App {
                     .clone()
                     .or_else(|| document::convert::notice(&loaded.path));
                 // A file that loads behind leaves an error where it is.
-                let shown = matches!(goes, Goes::Front | Goes::Here { .. });
+                let shown = matches!(goes, Goes::Front | Goes::At(_) | Goes::Here { .. });
                 if shown || (notice.is_some() && !self.message_is_error) {
                     self.message = notice;
                     self.message_is_error = false;
                 }
                 let place = match &goes {
-                    Goes::Here { place, .. } => place.clone(),
+                    Goes::Here { place, .. } | Goes::At(place) => place.clone(),
                     _ => None,
                 };
                 let mut startup = Startup {
@@ -224,7 +226,7 @@ impl App {
                     Goes::Here { from, .. } if self.tab.path() == from => self.visit(tab),
                     // Another tab came to the front meanwhile.
                     Goes::Here { .. } => self.show_in_front(tab),
-                    Goes::Front => self.show_in_front(tab),
+                    Goes::Front | Goes::At(_) => self.show_in_front(tab),
                     Goes::Behind(n) => {
                         tab.order = Some(n);
                         if self.tab.blank {
@@ -251,7 +253,7 @@ impl App {
 
     /// Say why a file did not open; with nothing else open, go back to
     /// choosing one.
-    fn cannot_open(&mut self, reason: String) {
+    pub(super) fn cannot_open(&mut self, reason: String) {
         if self.tab.blank && !self.opener.is_loading() {
             self.open_finder(self.last_scope.clone());
         }

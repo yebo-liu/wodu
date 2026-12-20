@@ -3,12 +3,17 @@
 
 mod transcript;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{bail, Context, Result};
 use jiff::tz::TimeZone;
 
+use crate::finder::scan::{Found, Scan};
 use transcript::Transcript;
 
 /// How often an open conversation is looked at for more.
@@ -51,14 +56,93 @@ fn kept_in(dir: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, path)| path).collect()
 }
 
-/// The conversations held in `folder`, or in the nearest folder above it
-/// that has some.
-fn held_in(home: &Path, folder: &Path) -> Vec<PathBuf> {
+/// Where the conversations held in `folder` are kept, or those of the
+/// nearest folder above it that has some.
+fn place_of(home: &Path, folder: &Path) -> Option<PathBuf> {
     folder
         .ancestors()
-        .map(|f| kept_in(&home.join("projects").join(kept_as(f))))
-        .find(|found| !found.is_empty())
-        .unwrap_or_default()
+        .map(|f| home.join("projects").join(kept_as(f)))
+        .find(|dir| !kept_in(dir).is_empty())
+}
+
+fn held_in(home: &Path, folder: &Path) -> Vec<PathBuf> {
+    place_of(home, folder).map_or(Vec::new(), |dir| kept_in(&dir))
+}
+
+/// Where the conversations of the folder wodu started in are kept.
+pub fn kept_here() -> Option<PathBuf> {
+    place_of(&home().ok()?, &std::env::current_dir().ok()?)
+}
+
+/// Look through all conversations, on threads of its own.
+pub fn scan() -> Scan {
+    look_through(home().unwrap_or_default(), kept_here())
+}
+
+/// The conversations in `home`. Those a program had with Claude, of which
+/// there may be thousands, count only when kept in `here`.
+fn look_through(home: PathBuf, here: Option<PathBuf>) -> Scan {
+    let (send, receive) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    std::thread::spawn(move || {
+        let folders = std::fs::read_dir(home.join("projects"));
+        let folders = folders.into_iter().flatten().flatten();
+        let files: Vec<PathBuf> = folders.flat_map(|f| kept_in(&f.path())).collect();
+        let next = AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(4, usize::from);
+        std::thread::scope(|s| {
+            for _ in 0..threads.min(files.len()) {
+                let (send, next, files) = (send.clone(), &next, &files);
+                let (here, stopped) = (here.as_deref(), &stopped);
+                s.spawn(move || {
+                    while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let ours = path.parent() == here;
+                        let Ok(t) = Transcript::glance(path) else {
+                            continue;
+                        };
+                        if !t.is_held() || (t.by_program() && !ours) {
+                            continue;
+                        }
+                        let found = Found {
+                            path: path.clone(),
+                            modified: path.metadata().and_then(|m| m.modified()).ok(),
+                            shown_as: Some((t.title(), t.folder())),
+                        };
+                        if stopped.load(Ordering::Relaxed) || send.send(found).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+    });
+    Scan::of(receive, stop)
+}
+
+/// A time as the list shows it.
+pub fn clock(when: SystemTime) -> String {
+    let when = jiff::Timestamp::try_from(when).ok();
+    transcript::clock(when, &TimeZone::system())
+}
+
+/// The documents made of conversations in this run, by what they were made of.
+static OPEN: Mutex<Option<HashMap<PathBuf, PathBuf>>> = Mutex::new(None);
+
+/// The conversation kept at `path` as a document that grows with it, and the
+/// heading of its newest message.
+pub fn open(path: &Path) -> Result<(PathBuf, Option<String>)> {
+    let made = OPEN
+        .lock()
+        .ok()
+        .and_then(|o| o.as_ref()?.get(path).cloned());
+    if let Some(document) = made {
+        return Ok((document, None));
+    }
+    let conversation = Conversation::of(Transcript::read(path)?)?;
+    let opened = (conversation.document.clone(), conversation.newest());
+    conversation.follow();
+    Ok(opened)
 }
 
 /// The conversation whose id begins with `id`, in any folder: the last written.
@@ -135,11 +219,19 @@ impl Conversation {
             Some(pid) => of_process(&home, pid)?,
             None => find(&home, &std::env::current_dir()?, which)?,
         };
+        Conversation::of(transcript)
+    }
+
+    fn of(transcript: Transcript) -> Result<Self> {
         if transcript.prompts() == 0 {
             bail!("Nothing was said in this conversation yet");
         }
         let written = transcript.markdown(&TimeZone::system());
-        let document = crate::piped::keep(&transcript.title(), written.as_bytes())?;
+        let document = crate::piped::keep_in(
+            &id_of(transcript.path()),
+            &transcript.title(),
+            written.as_bytes(),
+        )?;
         Ok(Conversation {
             transcript,
             document,
@@ -159,6 +251,10 @@ impl Conversation {
 
     /// Keep the file in step with the conversation until wodu ends.
     pub fn follow(mut self) {
+        if let Ok(mut open) = OPEN.lock() {
+            let made = (self.transcript.path().to_path_buf(), self.document.clone());
+            open.get_or_insert_default().extend([made]);
+        }
         std::thread::spawn(move || loop {
             std::thread::sleep(LOOK_EVERY);
             // Most that Claude Code adds changes nothing here.
@@ -234,6 +330,51 @@ mod tests {
             kept_as(Path::new("/Users/me/My_notes/板 1.0")),
             "-Users-me-My-notes---1-0"
         );
+    }
+
+    #[test]
+    fn all_conversations_are_looked_through() {
+        let home = claude_home(
+            "all",
+            &[
+                ("/work/app", "aaaa1111", "Fix the figures"),
+                ("/other", "bbbb2222", "Elsewhere"),
+                ("/other", "cccc3333", "Run by a program"),
+                ("/other", "dddd4444", "A long one"),
+            ],
+        );
+        let other = home.join("projects").join(kept_as(Path::new("/other")));
+        let program = r#"{"type":"user","entrypoint":"sdk-cli","message":{"content":"Go"}}"#;
+        std::fs::write(other.join("cccc3333.jsonl"), format!("{program}\n")).unwrap();
+        let said = r#"{"type":"user","cwd":"/other","message":{"content":"Long ago"}}"#;
+        let filling = "x".repeat(1 << 20);
+        let title = r#"{"type":"custom-title","customTitle":"A long one"}"#;
+        let long = format!("{said}\n{filling}\n{title}\n");
+        std::fs::write(other.join("dddd4444.jsonl"), long).unwrap();
+        std::fs::write(other.join("eeee5555.jsonl"), "").unwrap();
+
+        let titles = |here: Option<PathBuf>| {
+            let mut scan = look_through(home.clone(), here);
+            let mut found = Vec::new();
+            while !scan.done() {
+                found.extend(scan.poll());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let mut shown: Vec<_> = found.into_iter().filter_map(|f| f.shown_as).collect();
+            shown.sort();
+            shown
+        };
+        let told = |title: &str, folder: &str| (title.to_string(), folder.to_string());
+        assert_eq!(
+            titles(None),
+            [
+                told("A long one", "/other"),
+                told("Elsewhere", ""),
+                told("Fix the figures", ""),
+            ]
+        );
+        assert!(titles(Some(other)).contains(&told("Go", "")));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

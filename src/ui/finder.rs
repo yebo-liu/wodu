@@ -31,6 +31,8 @@ pub enum Scope {
     /// The `[library]` folders; without any, the folder wodu started in.
     Library,
     Folder(PathBuf),
+    /// Claude Code's conversations, those of the folder wodu started in first.
+    Conversations,
 }
 
 pub struct Finder {
@@ -59,9 +61,21 @@ pub struct Finder {
 impl Finder {
     pub(super) fn add(&mut self, found: Found) {
         self.seen.insert(found.path.clone());
-        match self.index.get(&found.path) {
-            Some(&i) => self.entries[i].modified = found.modified,
-            None => self.push(entry(found.path, found.modified, &self.roots)),
+        let known = self.index.get(&found.path).copied();
+        let e = match found.shown_as {
+            Some((name, folder)) => {
+                let mut e = Entry::new(found.path, &name, &folder);
+                let here = self.roots.iter().any(|r| e.path.starts_with(r));
+                e.used = if here { 1.0 } else { 0.0 };
+                e.modified = found.modified;
+                e
+            }
+            None => entry(found.path, found.modified, &self.roots),
+        };
+        match known {
+            Some(i) if self.scope == Scope::Conversations => self.entries[i] = e,
+            Some(i) => self.entries[i].modified = e.modified,
+            None => self.push(e),
         }
         self.unsorted = true;
     }
@@ -186,6 +200,10 @@ fn short(folder: &Path) -> String {
 impl App {
     /// `Space f b`: the folder of the document in front.
     pub(super) fn this_folder(&self) -> Scope {
+        // What came from a pipe or Claude Code is in no folder of the reader's.
+        if crate::piped::is_piped(self.tab.path()) {
+            return Scope::Folder(super::open::absolute(Path::new(".")));
+        }
         match self.tab.path().parent().filter(|_| !self.tab.blank) {
             Some(folder) => Scope::Folder(super::open::absolute(folder)),
             None => Scope::Library,
@@ -200,11 +218,17 @@ impl App {
                 vec![super::open::absolute(Path::new("."))]
             }
             Scope::Library => self.library.roots(),
+            Scope::Conversations => crate::claude::kept_here().into_iter().collect(),
         }
     }
 
     pub(super) fn open_finder(&mut self, scope: Scope) {
         let roots = self.roots(&scope);
+        let talks = scope == Scope::Conversations;
+        let scan = match talks {
+            true => crate::claude::scan(),
+            false => scan::start(roots.clone(), self.library.ignore.clone()),
+        };
         let foot = (scope == Scope::Library && self.library.folders.is_empty()).then(|| {
             let settings =
                 Config::config_file_path().map_or("the settings file".into(), |p| short(&p));
@@ -216,7 +240,7 @@ impl App {
             index: HashMap::new(),
             shown: Vec::new(),
             ranker: Ranker::default(),
-            scan: Some(scan::start(roots.clone(), self.library.ignore.clone())),
+            scan: Some(scan),
             seen: HashSet::new(),
             moved: false,
             unsorted: false,
@@ -228,7 +252,12 @@ impl App {
         for e in self.found.get(&finder.scope).into_iter().flatten() {
             finder.push(e.clone());
         }
-        for (path, used) in self.read_before() {
+        let before = if talks {
+            HashMap::new()
+        } else {
+            self.read_before()
+        };
+        for (path, used) in before {
             let here = finder.scope == Scope::Library
                 || finder.roots.iter().any(|root| path.starts_with(root));
             if !here || !is_readable(&path) || !path.exists() {
@@ -284,8 +313,13 @@ impl App {
             ListAct::Moved => finder.moved = true,
             ListAct::Accept => {
                 if let Some(path) = finder.current().map(|e| e.path.clone()) {
+                    let talk = finder.scope == Scope::Conversations;
                     self.close_finder();
-                    self.open_path(&path, Goes::Front);
+                    if talk {
+                        self.open_conversation(&path);
+                    } else {
+                        self.open_path(&path, Goes::Front);
+                    }
                 }
             }
             ListAct::Close => {
@@ -295,6 +329,14 @@ impl App {
             }
         }
         false
+    }
+
+    /// Open the conversation Claude Code keeps at `path`, at its newest message.
+    fn open_conversation(&mut self, path: &Path) {
+        match crate::claude::open(path) {
+            Ok((document, newest)) => self.open_path(&document, Goes::At(newest)),
+            Err(e) => self.cannot_open(e.to_string()),
+        }
     }
 
     /// Close the finder, remembering its files for next time.
@@ -314,14 +356,16 @@ impl App {
         let Some(finder) = &mut self.finder else {
             return;
         };
+        let talks = finder.scope == Scope::Conversations;
         let reading = if finder.scan.is_some() { "…" } else { "" };
         let place = match &finder.scope {
-            Scope::Library => String::new(),
+            Scope::Library | Scope::Conversations => String::new(),
             Scope::Folder(folder) => format!(" in {}", short(folder)),
         };
         let frames = Frames {
             title: format!(
-                "Find {}/{}{reading}{place}",
+                "{} {}/{}{reading}{place}",
+                if talks { "Conversations" } else { "Find" },
                 finder.shown.len(),
                 finder.entries.len()
             ),
@@ -329,7 +373,10 @@ impl App {
             empty: if finder.entries.is_empty() && finder.scan.is_some() {
                 "Reading folders…"
             } else if finder.entries.is_empty() {
-                "No documents here"
+                match talks {
+                    true => "No conversations with Claude Code",
+                    false => "No documents here",
+                }
             } else {
                 "No matches"
             },
@@ -343,8 +390,12 @@ impl App {
             .draw(f, area, shown.len(), frames, |row, width| {
                 let e = &entries[shown[row]];
                 let (name, folder) = ranker.hits(e, &query);
-                let tag = if e.used > 0.0 { "  recent" } else { "" };
-                line(e, &name, &folder, tag, width)
+                let tag = match e.modified {
+                    Some(when) if talks => format!("  {}", crate::claude::clock(when)),
+                    _ if e.used > 0.0 => "  recent".into(),
+                    _ => String::new(),
+                };
+                line(e, &name, &folder, &tag, width)
             });
     }
 }

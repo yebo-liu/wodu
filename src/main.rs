@@ -1,5 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use wodu::{ColorDepth, ExportFormat};
@@ -139,7 +140,7 @@ enum Commands {
         /// The conversation of the Claude Code with this process number
         #[arg(long, conflicts_with = "which")]
         pid: Option<u32>,
-        /// Print the conversations held in this folder
+        /// Choose from all conversations, this folder's first (printed when not in a terminal)
         #[arg(long, conflicts_with_all = ["which", "pid"])]
         list: bool,
     },
@@ -189,12 +190,21 @@ async fn main() -> Result<()> {
             }
             return Ok(());
         }
-        Some(Commands::Claude { list: true, .. }) => return claude::list(),
+        // In a terminal the list is there to choose from.
+        Some(Commands::Claude { list: true, .. }) if !std::io::stdout().is_terminal() => {
+            return claude::list()
+        }
         Some(Commands::Claude { .. }) | None => {}
     }
 
     let cfg = config::Config::load()?;
 
+    if let Some(Commands::Claude { list: true, .. }) = &cli.command {
+        cli.images = !cli.no_images && (cli.images || cfg.display.images);
+        let result = ui::run_viewer(ui::Opening::Conversations, &cli, &cfg).await;
+        image_extractor::remove_run_dir();
+        return result;
+    }
     if let Some(Commands::Claude { which, pid, .. }) = &cli.command {
         let conversation = claude::Conversation::open(&which.join(" "), *pid)?;
         cli.files = vec![conversation.document().to_path_buf()];

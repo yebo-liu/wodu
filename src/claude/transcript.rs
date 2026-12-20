@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::fmt::Write;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use jiff::{tz::TimeZone, Timestamp};
@@ -14,6 +14,10 @@ use serde_json::Value;
 
 /// Longest prompt in a heading, in characters.
 const LONGEST_HEADING: usize = 70;
+
+/// What [`Transcript::glance`] reads, in bytes.
+const START: u64 = 256 << 10;
+const END: u64 = 128 << 10;
 
 /// What Claude Code puts in the user's place: none of it was typed.
 const NOT_TYPED: &[&str] = &[
@@ -33,6 +37,10 @@ pub struct Transcript {
     named: Option<String>,
     named_by_claude: Option<String>,
     folder: Option<String>,
+    /// What Claude Code was started by: `cli`, or `sdk-…` for a program.
+    started_by: Option<String>,
+    /// Only parts of the file were read.
+    glanced: bool,
     turns: Vec<Turn>,
     /// A `/command`, which is a message only when Claude answers it.
     command: Option<Turn>,
@@ -79,9 +87,37 @@ impl Transcript {
             named: None,
             named_by_claude: None,
             folder: None,
+            started_by: None,
+            glanced: false,
             turns: Vec::new(),
             command: None,
         }
+    }
+
+    /// Read enough to tell what a conversation is called: the start of a long
+    /// file and its end, where Claude Code repeats the title.
+    pub fn glance(path: &Path) -> std::io::Result<Self> {
+        let mut file = std::fs::File::open(path)?;
+        let length = file.metadata()?.len();
+        if length <= START + END {
+            return Transcript::read(path);
+        }
+        let mut transcript = Transcript::unread(path);
+        let mut text = Vec::new();
+        file.by_ref().take(START).read_to_end(&mut text)?;
+        // The last line of the one and the first of the other are cut.
+        let whole = text.iter().rposition(|b| *b == b'\n').unwrap_or(0);
+        text.truncate(whole + 1);
+        file.seek(SeekFrom::Start(length - END))?;
+        let start = text.len();
+        file.take(END).read_to_end(&mut text)?;
+        for part in [&text[..start], &text[start..]] {
+            for line in part.split_inclusive(|b| *b == b'\n') {
+                transcript.take_line(line);
+            }
+        }
+        transcript.glanced = true;
+        Ok(transcript)
     }
 
     /// Read what was added to the file; false when nothing was.
@@ -142,6 +178,9 @@ impl Transcript {
             } else {
                 self.folder.get_or_insert_with(|| folder.to_string());
             }
+        }
+        if let Some(by) = line["entrypoint"].as_str() {
+            self.started_by.get_or_insert_with(|| by.to_string());
         }
         let when = line["timestamp"].as_str().and_then(|t| t.parse().ok());
         match line["type"].as_str() {
@@ -231,6 +270,22 @@ impl Transcript {
             .or_else(|| self.named_by_claude.clone())
             .or_else(|| self.turns.first().map(|t| heading_words(&t.prompt)))
             .unwrap_or_else(|| "Claude Code".into())
+    }
+
+    /// The folder it was held in.
+    pub fn folder(&self) -> String {
+        self.folder.as_deref().map_or(String::new(), from_home)
+    }
+
+    /// Whether anything was said, as far as it was read.
+    pub fn is_held(&self) -> bool {
+        self.prompts() > 0 || self.glanced
+    }
+
+    /// Whether a program had it with Claude, not a person.
+    pub fn by_program(&self) -> bool {
+        let by = self.started_by.as_deref();
+        by.is_some_and(|b| b.starts_with("sdk"))
     }
 
     /// When the last message was sent.
@@ -335,7 +390,7 @@ fn without_tags(text: &str) -> String {
     text.trim().to_string()
 }
 
-fn clock(when: Option<Timestamp>, zone: &TimeZone) -> String {
+pub fn clock(when: Option<Timestamp>, zone: &TimeZone) -> String {
     when.map_or(String::new(), |t| {
         let t = t.to_zoned(zone.clone());
         t.strftime("%-d %b %H:%M").to_string()
