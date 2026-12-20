@@ -1,6 +1,6 @@
 //! Tables. A cell too long for its column wraps inside it, so nothing is cut;
 //! when columns would be too narrow to read, each row is shown as
-//! `Header: value` lines instead.
+//! `Header: value` lines instead. Pictures stand in their cells.
 
 use super::*;
 
@@ -51,14 +51,61 @@ fn longest_line(s: &str) -> usize {
     s.split('\n').map(UnicodeWidthStr::width).max().unwrap_or(0)
 }
 
-/// One row: its text, and each cell's runs with where its text starts.
+/// Between two pictures beside each other.
+const AIR: &str = "   ";
+/// In place of a picture that cannot be drawn.
+const PICTURE: &str = "[picture]";
+
+struct Cell {
+    /// Where its text starts in the row's.
+    at: usize,
+    runs: Vec<FormattedRun>,
+    alignment: TextAlignment,
+    pictures: Vec<Picture>,
+}
+
+impl Cell {
+    fn has_text(&self) -> bool {
+        self.runs.iter().any(|r| !r.text.trim().is_empty())
+    }
+}
+
+/// A picture in a cell.
+struct Picture {
+    /// Which one of the table.
+    nth: usize,
+    /// Columns that give it the size it has on the page; None for as many as
+    /// there are.
+    cols: Option<usize>,
+    below_text: bool,
+}
+
+/// What a picture is on screen.
+#[derive(Clone, Copy)]
+enum Shown {
+    /// So many columns and rows.
+    Drawn(u16, u16),
+    Named,
+}
+
+impl Shown {
+    fn rows(self) -> usize {
+        match self {
+            Shown::Drawn(_, rows) => usize::from(rows),
+            Shown::Named => 1,
+        }
+    }
+}
+
+/// One row: its text, and its cells.
 struct Row {
     text: String,
-    cells: Vec<(usize, Vec<FormattedRun>, TextAlignment)>,
+    cells: Vec<Cell>,
 }
 
 impl Row {
-    fn new(cells: &[TableCell]) -> Self {
+    /// `nth` counts the table's pictures; `full` draws them as wide as can be.
+    fn new(cells: &[TableCell], nth: &mut usize, full: bool) -> Self {
         let mut offset = 0;
         Row {
             text: cells
@@ -71,11 +118,29 @@ impl Row {
                 .map(|c| {
                     let at = offset;
                     offset += c.content.chars().count() + 1;
-                    (at, c.runs(), c.alignment)
+                    let pictures = c.pictures.iter().map(|p| {
+                        *nth += 1;
+                        Picture {
+                            nth: *nth - 1,
+                            cols: (!full).then(|| page_columns(p)),
+                            below_text: p.below_text,
+                        }
+                    });
+                    Cell {
+                        at,
+                        runs: c.runs(),
+                        alignment: c.alignment,
+                        pictures: pictures.collect(),
+                    }
                 })
                 .collect(),
         }
     }
+}
+
+/// The columns a picture takes on the page, where an inch holds twelve.
+fn page_columns(p: &CellPicture) -> usize {
+    p.width.map_or(24, |px| (px as usize / 8).max(3))
 }
 
 impl Builder<'_> {
@@ -95,6 +160,8 @@ impl Builder<'_> {
 
         let has_header = table.metadata.has_headers && !table.headers.is_empty();
         let header = has_header.then_some(&table.headers);
+        let of_pictures = table.is_of_pictures();
+        let full = self.width as usize;
         let all = || header.into_iter().chain(&table.rows);
         let cols = all().map(Vec::len).max().unwrap_or(0);
         if cols == 0 {
@@ -104,7 +171,14 @@ impl Builder<'_> {
             .map(|c| {
                 all()
                     .filter_map(|row| row.get(c))
-                    .map(|cell| longest_line(&cell.content))
+                    .map(|cell| {
+                        let pictures = cell.pictures.iter().map(|p| match of_pictures {
+                            true => full,
+                            false => page_columns(p),
+                        });
+                        let widest = pictures.max().unwrap_or(0);
+                        longest_line(&cell.content).max(widest)
+                    })
                     .max()
                     .unwrap_or(0)
                     .max(3)
@@ -112,10 +186,62 @@ impl Builder<'_> {
             .collect();
         let room = (self.width as usize).saturating_sub((cols - 1) * GAP.width());
         match widths(&natural, room.max(1)) {
+            Some(widths) if of_pictures => {
+                self.pictures_in_columns(index, table, &widths, first_block)
+            }
             Some(widths) => self.columns(index, table, header, &widths, first_block),
             None => self.stacked(index, table, header, first_block),
         }
         self.blank();
+    }
+
+    /// A table of pictures: nothing between them but air.
+    fn pictures_in_columns(
+        &mut self,
+        index: usize,
+        table: &TableData,
+        widths: &[usize],
+        mut first_block: bool,
+    ) {
+        let mut nth = 0;
+        for cells in std::iter::once(&table.headers).chain(&table.rows) {
+            if cells.is_empty() {
+                continue;
+            }
+            // A caption in a row of its own stays close to its picture.
+            if nth > 0 && cells.iter().any(|c| !c.pictures.is_empty()) {
+                self.blank();
+            }
+            let row = Row::new(cells, &mut nth, true);
+            self.row_in_columns(index, &row, widths, (AIR, false), first_block);
+            first_block = false;
+        }
+    }
+
+    /// Picture `p` of table `index` in `width` columns.
+    fn shown(&self, index: usize, p: &Picture, width: usize) -> Shown {
+        let Some(&aspect) = self.opts.cell_pictures.get(&(index, p.nth)) else {
+            return Shown::Named;
+        };
+        let width = p.cols.map_or(width, |c| c.min(width)).max(1) as f32;
+        let tallest = f32::from(self.opts.tallest.max(1));
+        let rows = (width * aspect).round().clamp(1.0, tallest);
+        let cols = width.min((rows / aspect).ceil().max(1.0));
+        Shown::Drawn(cols as u16, rows as u16)
+    }
+
+    /// Put picture `p` on the screen `x` columns in, its top on `line`.
+    fn place(&mut self, index: usize, p: &Picture, shown: Shown, x: usize, line: usize) {
+        if let Shown::Drawn(cols, rows) = shown {
+            self.out.figures.push(FigureRef {
+                first_line: line,
+                rows,
+                x: x as u16,
+                cols,
+                element: index,
+                nth: p.nth,
+            });
+        }
     }
 
     /// Rows side by side in columns `widths` wide.
@@ -127,24 +253,31 @@ impl Builder<'_> {
         widths: &[usize],
         mut first_block: bool,
     ) {
+        let mut nth = 0;
         if let Some(header) = header {
-            self.row_in_columns(index, &Row::new(header), widths, true, first_block);
+            let row = Row::new(header, &mut nth, false);
+            self.row_in_columns(index, &row, widths, (GAP, true), first_block);
             first_block = false;
             self.rule(widths, Style::default());
         }
-        let rows: Vec<Row> = table.rows.iter().map(|r| Row::new(r)).collect();
+        let rows: Vec<Row> = table
+            .rows
+            .iter()
+            .map(|r| Row::new(r, &mut nth, false))
+            .collect();
         // Where one row ends and the next starts only shows without help
         // when every row is one line.
         let first = self.out.lines.len();
+        let mut figure = self.out.figures.len();
         for row in &rows {
-            self.row_in_columns(index, row, widths, false, first_block);
+            self.row_in_columns(index, row, widths, (GAP, false), first_block);
             first_block = false;
         }
         if self.out.lines.len() - first == rows.len() {
             return;
         }
         // Again, with rules between: the blocks are the same, their lines
-        // move down by the rules above them.
+        // move down by the rules above them, and the pictures with them.
         let lines = self.out.lines.split_off(first);
         let blocks = self.out.blocks.len() - rows.len();
         let mut lines = lines.into_iter();
@@ -155,6 +288,13 @@ impl Builder<'_> {
             }
             let start = self.out.lines.len();
             let len = self.out.blocks[blocks + i].lines.len();
+            while let Some(f) = self.out.figures.get_mut(figure) {
+                if f.first_line + i >= start + len {
+                    break;
+                }
+                f.first_line += i;
+                figure += 1;
+            }
             self.out.lines.extend(lines.by_ref().take(len));
             self.out.blocks[blocks + i].lines = start..start + len;
         }
@@ -173,7 +313,7 @@ impl Builder<'_> {
         index: usize,
         row: &Row,
         widths: &[usize],
-        header: bool,
+        (gap, header): (&str, bool),
         para_start: bool,
     ) {
         let block = self.begin_block(index, BlockKind::TableRow, row.text.clone(), para_start);
@@ -181,31 +321,65 @@ impl Builder<'_> {
             .cells
             .iter()
             .enumerate()
-            .map(|(c, (at, runs, alignment))| {
-                let mut gs = graphemes(runs, self.color, self.opts.background);
+            .map(|(c, cell)| {
+                let mut gs = graphemes(&cell.runs, self.color, self.opts.background);
                 for g in &mut gs {
-                    g.ch += at;
+                    g.ch += cell.at;
                     if header {
                         g.style = self.header_style(g.style);
                     }
                 }
-                let lines = wrap(&gs, widths[c].max(1));
-                (gs, lines, *alignment)
+                let mut lines = wrap(&gs, widths[c].max(1));
+                if !cell.pictures.is_empty() && !cell.has_text() {
+                    lines.clear();
+                }
+                (gs, lines, cell.alignment)
             })
             .collect();
-        let height = cells.iter().map(|c| c.1.len()).max().unwrap_or(1);
+        // The pictures above and below the text of their cells.
+        let top = self.out.lines.len();
+        let mut above = vec![0; cells.len()];
+        let mut heights = vec![0; cells.len()];
+        let mut named = HashSet::new();
+        let mut x = 0;
+        for (c, cell) in row.cells.iter().enumerate() {
+            let text = cells[c].1.len();
+            for below_text in [false, true] {
+                for p in cell.pictures.iter().filter(|p| p.below_text == below_text) {
+                    let shown = self.shown(index, p, widths[c]);
+                    self.place(index, p, shown, x, top + heights[c]);
+                    if matches!(shown, Shown::Named) {
+                        named.insert((c, heights[c]));
+                    }
+                    heights[c] += shown.rows();
+                }
+                if !below_text {
+                    above[c] = heights[c];
+                    heights[c] += text;
+                }
+            }
+            x += widths[c] + gap.width();
+        }
+        let height = heights.into_iter().max().unwrap_or(1);
         let dim = self.style(Color::DarkGray);
         for r in 0..height {
             let mut lb = self.line();
             let mut x = 0;
             for (c, w) in widths.iter().enumerate() {
                 if let Some((gs, lines, alignment)) = cells.get(c) {
-                    let line = lines.get(r).map_or(&[][..], Vec::as_slice);
+                    if named.contains(&(c, r)) {
+                        lb.push(PICTURE, dim, None);
+                    }
+                    let line = r.checked_sub(above[c]).and_then(|r| lines.get(r));
+                    let line = line.map_or(&[][..], Vec::as_slice);
                     // A space at the end of a wrapped line takes no room.
                     let end = line.iter().rposition(|&i| gs[i].s != " ");
                     let line = &line[..end.map_or(0, |e| e + 1)];
                     let used: usize = line.iter().map(|&i| gs[i].width).sum();
-                    let pad = w.saturating_sub(used);
+                    let pad = match used {
+                        0 => 0,
+                        _ => w.saturating_sub(used),
+                    };
                     let left = match alignment {
                         TextAlignment::Right => pad,
                         TextAlignment::Center => pad / 2,
@@ -219,14 +393,14 @@ impl Builder<'_> {
                 x += w;
                 lb.pad_to(x as u16, Style::default());
                 if c + 1 < widths.len() {
-                    lb.push(GAP, dim, None);
-                    x += GAP.width();
+                    lb.push(gap, dim, None);
+                    x += gap.width();
                 }
             }
             self.push(lb, LineKind::Text, Some(block));
         }
-        for (at, runs, _) in &row.cells {
-            self.anchors_from(block, *at, runs);
+        for cell in &row.cells {
+            self.anchors_from(block, cell.at, &cell.runs);
         }
         self.end_block(block);
     }
@@ -250,9 +424,11 @@ impl Builder<'_> {
     ) {
         let mut names: Vec<String> = Vec::new();
         let mut rows: Vec<&Vec<TableCell>> = table.rows.iter().collect();
+        let mut nth = 0;
+        let of_pictures = table.is_of_pictures();
         if let Some(header) = header {
-            if rows.is_empty() {
-                rows.push(header);
+            if rows.is_empty() || of_pictures {
+                rows.insert(0, header);
             } else {
                 names = header
                     .iter()
@@ -260,7 +436,7 @@ impl Builder<'_> {
                     .collect();
                 // The header's own block stays, so that blocks have the same
                 // numbers at every width.
-                let text = Row::new(header).text;
+                let text = Row::new(header, &mut nth, false).text;
                 let block = self.begin_block(index, BlockKind::TableRow, text, first_block);
                 first_block = false;
                 self.end_block(block);
@@ -269,20 +445,24 @@ impl Builder<'_> {
         let width = self.width as usize;
         let dim = self.style(Color::DarkGray);
         for (n, cells) in rows.into_iter().enumerate() {
-            if n > 0 {
+            if n > 0 && !of_pictures {
                 let mut lb = self.line();
                 lb.push(&"─".repeat(width), dim, None);
                 self.push(lb, LineKind::Rule, None);
             }
-            let row = Row::new(cells);
+            let row = Row::new(cells, &mut nth, of_pictures);
             let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
             first_block = false;
-            for (c, (at, runs, _)) in row.cells.iter().enumerate() {
-                if runs.iter().all(|r| r.text.trim().is_empty()) {
+            for (c, cell) in row.cells.iter().enumerate() {
+                self.stacked_pictures(index, block, cell, false);
+                if !cell.has_text() {
+                    self.stacked_pictures(index, block, cell, true);
                     continue;
                 }
+                let (at, runs) = (cell.at, &cell.runs);
                 let name = match names.get(c).filter(|n| !n.is_empty()) {
                     Some(name) => format!("{name}: "),
+                    None if of_pictures => String::new(),
                     None => format!("{}: ", c + 1),
                 };
                 let style = self.header_style(Style::default());
@@ -305,9 +485,25 @@ impl Builder<'_> {
                     }
                     self.wrapped(&gs, block, (indent, Style::default()), indent);
                 }
-                self.anchors_from(block, *at, runs);
+                self.anchors_from(block, at, runs);
+                self.stacked_pictures(index, block, cell, true);
             }
             self.end_block(block);
+        }
+    }
+
+    /// The pictures of `cell` above or below its text, on lines of their own.
+    fn stacked_pictures(&mut self, index: usize, block: usize, cell: &Cell, below: bool) {
+        for p in cell.pictures.iter().filter(|p| p.below_text == below) {
+            let shown = self.shown(index, p, self.width as usize);
+            self.place(index, p, shown, 0, self.out.lines.len());
+            for _ in 0..shown.rows() {
+                let mut lb = self.line();
+                if matches!(shown, Shown::Named) {
+                    lb.push(PICTURE, self.style(Color::DarkGray), None);
+                }
+                self.push(lb, LineKind::Text, Some(block));
+            }
         }
     }
 
@@ -385,6 +581,83 @@ mod tests {
         assert_eq!(l.blocks[1].lines, 2..5);
         assert_eq!(l.blocks[1].text, format!("A1\t{WORDS}"));
         assert_eq!(l.blocks[2].lines, 6..7);
+    }
+
+    /// `table`, with a picture above the text of the cells in `at` (row,
+    /// column), the header row being 0.
+    fn with_pictures(rows: &[&[&str]], at: &[(usize, usize)]) -> DocumentElement {
+        let mut element = table(rows);
+        if let DocumentElement::Table { table } = &mut element {
+            for &(r, c) in at {
+                let row = match r {
+                    0 => &mut table.headers,
+                    r => &mut table.rows[r - 1],
+                };
+                row[c].pictures.push(CellPicture {
+                    image_path: None,
+                    width: Some(80),
+                    below_text: false,
+                });
+            }
+        }
+        element
+    }
+
+    /// Where each picture is: its line, column, columns and rows.
+    fn places(l: &DocLayout) -> Vec<(usize, u16, u16, u16)> {
+        let place = |f: &FigureRef| (f.first_line, f.x, f.cols, f.rows);
+        l.figures.iter().map(place).collect()
+    }
+
+    /// Options that draw `count` pictures half as high as wide, on screen.
+    fn drawing(count: usize) -> LayoutOptions {
+        LayoutOptions {
+            cell_pictures: (0..count).map(|n| ((0, n), 0.25)).collect(),
+            tallest: 20,
+            ..opts()
+        }
+    }
+
+    #[test]
+    fn pictures_stand_beside_each_other_over_their_captions() {
+        let figure = with_pictures(
+            &[&["", ""], &["a, before", "b, after"], &["", "c, later"]],
+            &[(0, 0), (0, 1), (2, 1)],
+        );
+        let d = doc(vec![figure]);
+        let l = DocLayout::build(&d, 43, &drawing(3));
+        assert_eq!(places(&l), [(0, 0, 20, 5), (0, 23, 20, 5), (7, 23, 20, 5)]);
+        let lines = shown(&l);
+        assert_eq!(lines[5], "a, before              b, after");
+        assert_eq!(lines[12], "                       c, later");
+        assert!(!lines.iter().any(|l| l.contains(['│', '─'])));
+        // One over another where there is no room.
+        let l = DocLayout::build(&d, 12, &drawing(3));
+        assert_eq!(places(&l)[..2], [(0, 0, 12, 3), (3, 0, 12, 3)]);
+        assert!(shown(&l).contains(&"a, before".to_string()));
+        // And no taller than the window.
+        let l = DocLayout::build(&d, 203, &drawing(3));
+        assert_eq!(places(&l)[0], (0, 0, 80, 20));
+    }
+
+    #[test]
+    fn pictures_in_a_table_have_their_size_on_the_page() {
+        let symbols = with_pictures(
+            &[&["Symbol", "Name"], &["", "fault"], &["dip", "strike"]],
+            &[(1, 0), (2, 0)],
+        );
+        let d = doc(vec![symbols]);
+        let l = DocLayout::build(&d, 60, &drawing(2));
+        // The second row is one lower for the rule above it.
+        assert_eq!(places(&l), [(2, 0, 10, 3), (6, 0, 10, 3)]);
+        let lines = shown(&l);
+        assert_eq!(lines[2], "           │ fault");
+        assert_eq!(lines[6], "           │ strike");
+        assert_eq!(lines[9], "dip        │");
+        // With pictures off they are told of.
+        let l = DocLayout::build(&d, 60, &opts());
+        assert!(l.figures.is_empty());
+        assert_eq!(shown(&l)[2], "[picture]  │ fault");
     }
 
     #[test]

@@ -400,7 +400,8 @@ impl ReaderState {
         let line = self.cursor.line;
         match l.figure_at(line) {
             Some((_, f)) => (line, f.first_line + f.rows as usize - 1),
-            None => (line, line),
+            // Or to that of the pictures beside it in a table.
+            None => (line, l.pictures_end(line).unwrap_or(line)),
         }
     }
 

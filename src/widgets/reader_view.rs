@@ -141,9 +141,9 @@ impl ReaderView<'_> {
                 Some(FigureSlot {
                     figure,
                     area: Rect {
-                        x: area.x,
+                        x: area.x + f.x.min(area.width),
                         y: area.y + (start - self.top) as u16,
-                        width: area.width,
+                        width: f.cols.min(area.width.saturating_sub(f.x)),
                         height: (stop - start) as u16,
                     },
                     clip_top: first < self.top,

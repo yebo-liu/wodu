@@ -267,7 +267,7 @@ impl App {
             }
         }
         self.tab.layout = new;
-        self.tab.figures.fit(&self.tab.layout, text.height);
+        self.tab.figures.fit(&self.tab.layout);
         self.tab.anim = None;
         if let Some(startup) = self.tab.startup.take() {
             self.apply_startup(startup);
@@ -283,6 +283,12 @@ impl App {
             } else {
                 HashMap::new()
             },
+            cell_pictures: if self.images {
+                self.tab.figures.in_cells()
+            } else {
+                HashMap::new()
+            },
+            tallest: figures::tallest(text.height),
             folds: self.tab.reader.folds.iter().copied().collect(),
         };
         DocLayout::build(&self.tab.document, text.width, &opts)
@@ -306,7 +312,7 @@ impl App {
                 self.tab.reader.folds = folds;
                 let text = Rect::new(0, 0, self.tab.layout_key.0, self.tab.layout_key.1);
                 self.tab.layout = self.build_layout(text);
-                self.tab.figures.fit(&self.tab.layout, text.height);
+                self.tab.figures.fit(&self.tab.layout);
             }
             if self.cmd_history.is_empty() {
                 self.cmd_history = saved.command_history.clone();

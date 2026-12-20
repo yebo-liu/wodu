@@ -358,6 +358,7 @@ fn create_table_document() -> Document {
                 formatting: TextFormatting::default(),
                 data_type: CellDataType::Text,
                 marks: Vec::new(),
+                pictures: Vec::new(),
             },
             TableCell {
                 content: "Age".to_string(),
@@ -365,6 +366,7 @@ fn create_table_document() -> Document {
                 formatting: TextFormatting::default(),
                 data_type: CellDataType::Number,
                 marks: Vec::new(),
+                pictures: Vec::new(),
             },
         ],
         rows: vec![vec![
@@ -374,6 +376,7 @@ fn create_table_document() -> Document {
                 formatting: TextFormatting::default(),
                 data_type: CellDataType::Text,
                 marks: Vec::new(),
+                pictures: Vec::new(),
             },
             TableCell {
                 content: "30".to_string(),
@@ -381,6 +384,7 @@ fn create_table_document() -> Document {
                 formatting: TextFormatting::default(),
                 data_type: CellDataType::Number,
                 marks: Vec::new(),
+                pictures: Vec::new(),
             },
         ]],
         metadata: TableMetadata {

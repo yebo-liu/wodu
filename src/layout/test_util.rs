@@ -69,6 +69,7 @@ fn cell(text: &str) -> TableCell {
         formatting: TextFormatting::default(),
         data_type: CellDataType::Text,
         marks: Vec::new(),
+        pictures: Vec::new(),
     }
 }
 

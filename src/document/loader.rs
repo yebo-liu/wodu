@@ -115,7 +115,9 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
             docx_rs::DocumentChild::Paragraph(para) => process_paragraph(para, &mut state),
             docx_rs::DocumentChild::Table(table) => {
                 // Extract table data
-                if let Some(table_element) = extract_table_data(table, &mut state.walker) {
+                if let Some(table_element) =
+                    extract_table_data(table, &mut state.walker, &state.image_extractor)
+                {
                     state.elements.push(table_element);
                 }
             }
@@ -358,65 +360,21 @@ fn extract_inline_images(
     let Some(extractor) = image_extractor else {
         return;
     };
-    let mut runs = Vec::new();
-    collect_shown_runs(&para.children, &mut runs);
-    for run in runs {
-        for run_child in &run.children {
-            let docx_rs::RunChild::Drawing(drawing) = run_child else {
-                continue;
-            };
-            let Some(docx_rs::DrawingData::Pic(pic)) = &drawing.data else {
-                continue;
-            };
-            // Match the drawing to its own figure through its relationship id
-            // (r:embed); figures we could not extract show a text placeholder.
-            let number = elements
-                .iter()
-                .filter(|e| matches!(e, DocumentElement::Image { .. }))
-                .count()
-                + 1;
-            elements.push(DocumentElement::Image {
-                description: format!("Image {number}"),
-                width: None,
-                height: None,
-                relationship_id: Some(pic.id.clone()),
-                image_path: extractor.get_image_path(&pic.id).cloned(),
-            });
-        }
-    }
-}
-
-/// The runs of a paragraph that are part of its final text: top-level runs
-/// and those inside insertions, hyperlinks and content controls (deletions
-/// are left out).
-fn collect_shown_runs<'p>(
-    children: &'p [docx_rs::ParagraphChild],
-    runs: &mut Vec<&'p docx_rs::Run>,
-) {
-    for child in children {
-        match child {
-            docx_rs::ParagraphChild::Run(run) => runs.push(run),
-            docx_rs::ParagraphChild::Insert(insert) => {
-                for child in &insert.children {
-                    if let docx_rs::InsertChild::Run(run) = child {
-                        runs.push(run);
-                    }
-                }
-            }
-            docx_rs::ParagraphChild::Hyperlink(link) => collect_shown_runs(&link.children, runs),
-            docx_rs::ParagraphChild::StructuredDataTag(sdt) => {
-                for child in &sdt.children {
-                    match child {
-                        docx_rs::StructuredDataTagChild::Run(run) => runs.push(run),
-                        docx_rs::StructuredDataTagChild::Paragraph(para) => {
-                            collect_shown_runs(&para.children, runs)
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
+    for pic in super::parsing::pictures::of(para) {
+        // Match the drawing to its own figure through its relationship id
+        // (r:embed); figures we could not extract show a text placeholder.
+        let number = elements
+            .iter()
+            .filter(|e| matches!(e, DocumentElement::Image { .. }))
+            .count()
+            + 1;
+        elements.push(DocumentElement::Image {
+            description: format!("Image {number}"),
+            width: None,
+            height: None,
+            relationship_id: Some(pic.id.clone()),
+            image_path: extractor.get_image_path(&pic.id).cloned(),
+        });
     }
 }
 

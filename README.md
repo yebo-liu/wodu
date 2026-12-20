@@ -442,7 +442,7 @@ wodu paper.docx --export ansi | less -R             # coloured text in a pager
 ## Limits
 
 - An equation on its own line inside a table cell is shown in the cell's text, as `$...$`.
-- Pictures inside table cells are not shown.
+- Pictures in the table cells of a Markdown file are shown by name only.
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.
 - The AGU template's caption style carries an outline level, so its captions appear as headings.
 - Equations are shown as LaTeX, and Mermaid diagrams and Dataview queries as code.

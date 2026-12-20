@@ -6,6 +6,10 @@
 
 use super::super::models::*;
 use super::runs::RunWalker;
+use crate::image_extractor::ImageExtractor;
+
+/// Word's unit of length, in a pixel of 1/96 inch.
+const EMU_PER_PIXEL: u32 = 9525;
 
 /// Extract table data from a docx-rs Table. Cell text is the final text of
 /// the cell's paragraphs as `walker` reads them (insertions, links and
@@ -14,6 +18,7 @@ use super::runs::RunWalker;
 pub(crate) fn extract_table_data(
     table: &docx_rs::Table,
     walker: &mut RunWalker,
+    images: &Option<ImageExtractor>,
 ) -> Option<DocumentElement> {
     let mut header_cells = Vec::new();
     let mut data_rows = Vec::new();
@@ -31,6 +36,7 @@ pub(crate) fn extract_table_data(
         for row_child in &row.cells {
             let docx_rs::TableRowChild::TableCell(cell) = row_child;
             let mut cell_text = String::new();
+            let mut pictures = Vec::new();
             let mut cell_formatting = TextFormatting::default();
             // The cell's text again, as runs.
             let mut cell_runs: Vec<FormattedRun> = Vec::new();
@@ -39,6 +45,16 @@ pub(crate) fn extract_table_data(
             for content in &cell.children {
                 match content {
                     docx_rs::TableCellContent::Paragraph(para) => {
+                        let below_text = !cell_text.trim().is_empty();
+                        pictures.extend(super::pictures::of(para).map(|pic| {
+                            CellPicture {
+                                image_path: images
+                                    .as_ref()
+                                    .and_then(|i| i.get_image_path(&pic.id).cloned()),
+                                width: Some(pic.size.0 / EMU_PER_PIXEL).filter(|w| *w > 0),
+                                below_text,
+                            }
+                        }));
                         let walked = walker.paragraph(para);
                         let mut runs = walked.runs;
                         page_break |= runs.iter().any(|r| r.meta.page_break);
@@ -92,6 +108,7 @@ pub(crate) fn extract_table_data(
             let content = cell_text.trim().to_string();
             let mut table_cell = TableCell::new(content).with_formatting(cell_formatting);
             table_cell.mark(&cell_runs);
+            table_cell.pictures = pictures;
             row_cells.push(table_cell);
         }
 
@@ -232,6 +249,7 @@ impl TableCell {
             formatting: TextFormatting::default(),
             data_type,
             marks: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 
@@ -575,7 +593,8 @@ mod tests {
 
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        let element = extract_table_data(&table, &mut walker).expect("table should have content");
+        let element =
+            extract_table_data(&table, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };
@@ -600,7 +619,8 @@ mod tests {
 
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        let element = extract_table_data(&table, &mut walker).expect("table should have content");
+        let element =
+            extract_table_data(&table, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };
@@ -609,11 +629,36 @@ mod tests {
     }
 
     #[test]
+    fn extract_table_data_finds_the_pictures_of_cells() {
+        let picture = |id: &str| {
+            let mut pic = docx_rs::Pic::new_with_dimensions(Vec::new(), 96, 48);
+            pic.id = id.into();
+            docx_rs::Paragraph::new().add_run(Run::new().add_image(pic))
+        };
+        let text = |t: &str| docx_rs::Paragraph::new().add_run(Run::new().add_text(t));
+        let cell = docx_rs::TableCell::new()
+            .add_paragraph(picture("rId1"))
+            .add_paragraph(text("a, before"))
+            .add_paragraph(picture("rId2"));
+        let table = docx_rs::Table::new(vec![TableRow::new(vec![cell])]);
+        let prepared = Prepared::default();
+        let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
+        let element = extract_table_data(&table, &mut walker, &None).expect("table data");
+        let DocumentElement::Table { table } = element else {
+            panic!("a table");
+        };
+        assert!(table.is_of_pictures());
+        let found: Vec<_> = table.pictures().map(|p| (p.width, p.below_text)).collect();
+        assert_eq!(found, [(Some(96), false), (Some(96), true)]);
+        assert_eq!(table.headers[0].content, "a, before");
+    }
+
+    #[test]
     fn extract_table_data_returns_none_for_empty_table() {
         let table = Table::new(vec![]);
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        assert!(extract_table_data(&table, &mut walker).is_none());
+        assert!(extract_table_data(&table, &mut walker, &None).is_none());
     }
 
     #[test]
@@ -635,7 +680,8 @@ mod tests {
         ]);
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        let element = extract_table_data(&table, &mut walker).expect("table should have content");
+        let element =
+            extract_table_data(&table, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };

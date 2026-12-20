@@ -12,8 +12,8 @@ use super::line::LineBuilder;
 use super::wrap::{graphemes, plain_graphemes, wrap, Grapheme};
 use super::*;
 use crate::document::{
-    DocumentElement, FormattedRun, Frame, ListItem, RevisionKind, TableCell, TableData,
-    TextAlignment, Token,
+    CellPicture, DocumentElement, FormattedRun, Frame, ListItem, RevisionKind, TableCell,
+    TableData, TextAlignment, Token,
 };
 
 pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayout {
@@ -611,7 +611,10 @@ impl Builder<'_> {
                 self.out.figures.push(FigureRef {
                     first_line: self.out.lines.len(),
                     rows,
+                    x: 0,
+                    cols: self.width,
                     element: index,
+                    nth: 0,
                 });
                 for row in 0..rows {
                     let lb = self.line();

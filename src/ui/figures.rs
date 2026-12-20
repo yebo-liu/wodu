@@ -3,6 +3,7 @@
 //! squashed to fit.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use image::{imageops::FilterType, DynamicImage};
 use ratatui::Frame;
@@ -11,7 +12,7 @@ use ratatui_image::{
 };
 
 use crate::document::{Document, DocumentElement};
-use crate::layout::DocLayout;
+use crate::layout::{DocLayout, FigureRef};
 use crate::widgets::FigureSlot;
 
 /// Wider images are scaled down on load; a terminal column is never sharper.
@@ -24,16 +25,17 @@ struct Figure {
     /// Columns it is drawn over at most: a small picture in a Markdown file
     /// is not blown up.
     most: Option<u16>,
-    protocol: Option<StatefulProtocol>,
+    /// Scaled to so many pixels.
+    drawn: Option<((u32, u32), StatefulProtocol)>,
 }
 
 #[derive(Default)]
 pub struct Figures {
     picker: Option<Picker>,
-    /// By element index.
+    /// Those that are elements of their own, by element index.
     figures: HashMap<usize, Figure>,
-    /// Text width the protocols were scaled for.
-    scaled_for: (u16, u16),
+    /// Those in table cells, by element index and number in the table.
+    in_cells: HashMap<(usize, usize), Figure>,
 }
 
 /// How this terminal draws pictures. Asks the terminal, so only the thread
@@ -49,6 +51,11 @@ pub fn terminal_picker() -> Picker {
     }
 }
 
+/// Rows a figure may take: the window minus room for its caption.
+pub fn tallest(window_rows: u16) -> u16 {
+    window_rows.saturating_sub(3).max(3)
+}
+
 impl Figures {
     /// Decode every extracted figure, to be drawn as `picker` says. Does not
     /// touch the terminal.
@@ -60,19 +67,8 @@ impl Figures {
             0.5
         };
 
-        let mut figures = HashMap::new();
-        for (index, element) in document.elements.iter().enumerate() {
-            let DocumentElement::Image {
-                image_path: Some(path),
-                width,
-                ..
-            } = element
-            else {
-                continue;
-            };
-            let Some(mut image) = super::colour::read(path) else {
-                continue;
-            };
+        let read = |path: &Path, width: Option<u32>| {
+            let mut image = super::colour::read(path)?;
             if image.width() > MAX_PIXELS_WIDE {
                 image = image.resize(MAX_PIXELS_WIDE, u32::MAX, FilterType::Triangle);
             }
@@ -80,23 +76,39 @@ impl Figures {
                 image = on_white(&image);
             }
             let (w, h) = (image.width().max(1), image.height().max(1));
-            figures.insert(
-                index,
-                Figure {
-                    aspect: h as f32 / w as f32 * cell_ratio,
-                    most: width.map(|px| {
-                        let cell = u32::from(cell_w.max(1));
-                        px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
-                    }),
-                    image,
-                    protocol: None,
-                },
-            );
+            Some(Figure {
+                aspect: h as f32 / w as f32 * cell_ratio,
+                most: width.map(|px| {
+                    let cell = u32::from(cell_w.max(1));
+                    px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
+                }),
+                image,
+                drawn: None,
+            })
+        };
+        let mut figures = HashMap::new();
+        let mut in_cells = HashMap::new();
+        for (index, element) in document.elements.iter().enumerate() {
+            match element {
+                DocumentElement::Image {
+                    image_path: Some(path),
+                    width,
+                    ..
+                } => figures.extend(read(path, *width).map(|f| (index, f))),
+                DocumentElement::Table { table } => {
+                    let paths = table.pictures().map(|p| p.image_path.as_deref());
+                    for (nth, path) in paths.enumerate() {
+                        let figure = path.and_then(|p| read(p, None));
+                        in_cells.extend(figure.map(|f| ((index, nth), f)));
+                    }
+                }
+                _ => {}
+            }
         }
         Self {
             picker: Some(picker),
             figures,
-            scaled_for: (0, 0),
+            in_cells,
         }
     }
 
@@ -108,7 +120,7 @@ impl Figures {
     /// Rows for each figure drawn `cols` wide: its true aspect, but at least 3
     /// and no taller than the window minus room for its caption.
     pub fn rows(&self, cols: u16, window_rows: u16) -> HashMap<usize, u16> {
-        let max_rows = window_rows.saturating_sub(3).max(3);
+        let max_rows = tallest(window_rows);
         self.figures
             .iter()
             .map(|(&index, f)| {
@@ -121,25 +133,34 @@ impl Figures {
             .collect()
     }
 
-    /// Scale each figure to exactly the cells it occupies in `layout`.
-    pub fn fit(&mut self, layout: &DocLayout, window_rows: u16) {
-        let key = (layout.width, window_rows);
-        if self.scaled_for == key {
-            return;
+    /// Rows for each column of the pictures in table cells.
+    pub fn in_cells(&self) -> HashMap<(usize, usize), f32> {
+        self.in_cells.iter().map(|(&k, f)| (k, f.aspect)).collect()
+    }
+
+    fn get(&mut self, f: &FigureRef) -> Option<&mut Figure> {
+        match self.figures.get_mut(&f.element) {
+            Some(figure) => Some(figure),
+            None => self.in_cells.get_mut(&(f.element, f.nth)),
         }
-        self.scaled_for = key;
-        let Some(picker) = &self.picker else {
+    }
+
+    /// Scale each figure to exactly the cells it occupies in `layout`.
+    pub fn fit(&mut self, layout: &DocLayout) {
+        let Some(picker) = self.picker.clone() else {
             return;
         };
         let (cell_w, cell_h) = picker.font_size();
         let (cell_w, cell_h) = (u32::from(cell_w.max(1)), u32::from(cell_h.max(1)));
         for f in &layout.figures {
-            if let Some(fig) = self.figures.get_mut(&f.element) {
-                let cols = fig.most.map_or(layout.width, |m| m.min(layout.width));
-                let w = u32::from(cols) * cell_w;
-                let h = u32::from(f.rows) * cell_h;
+            if let Some(fig) = self.get(f) {
+                let cols = fig.most.map_or(f.cols, |m| m.min(f.cols));
+                let (w, h) = (u32::from(cols) * cell_w, u32::from(f.rows) * cell_h);
+                if fig.drawn.as_ref().is_some_and(|(size, _)| *size == (w, h)) {
+                    continue;
+                }
                 let scaled = fig.image.resize(w, h, FilterType::Triangle);
-                fig.protocol = Some(picker.new_resize_protocol(scaled));
+                fig.drawn = Some(((w, h), picker.new_resize_protocol(scaled)));
             }
         }
     }
@@ -150,11 +171,7 @@ impl Figures {
             let Some(f) = layout.figures.get(slot.figure) else {
                 continue;
             };
-            let Some(protocol) = self
-                .figures
-                .get_mut(&f.element)
-                .and_then(|fig| fig.protocol.as_mut())
-            else {
+            let Some((_, protocol)) = self.get(f).and_then(|fig| fig.drawn.as_mut()) else {
                 continue;
             };
             let widget = StatefulImage::new().resize(Resize::Crop(Some(CropOptions {

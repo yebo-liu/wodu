@@ -410,6 +410,40 @@ pub struct TableCell {
     /// citations, links, comments, insertions) or formatting of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<CellMark>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<CellPicture>,
+}
+
+impl TableData {
+    /// The pictures in the cells, row by row.
+    pub fn pictures(&self) -> impl Iterator<Item = &CellPicture> {
+        let rows = std::iter::once(&self.headers).chain(&self.rows);
+        rows.flatten().flat_map(|cell| &cell.pictures)
+    }
+
+    /// Whether the table is there to set pictures beside each other, as
+    /// journals ask for figures: each column that holds anything has one.
+    pub fn is_of_pictures(&self) -> bool {
+        let rows = || std::iter::once(&self.headers).chain(&self.rows);
+        let columns = rows().map(Vec::len).max().unwrap_or(0);
+        self.pictures().next().is_some()
+            && (0..columns).all(|c| {
+                let mut cells = rows().filter_map(|row| row.get(c));
+                cells.clone().any(|cell| !cell.pictures.is_empty())
+                    || cells.all(|cell| cell.content.is_empty())
+            })
+    }
+}
+
+/// A picture in a table cell.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CellPicture {
+    /// Path to the extracted image file.
+    pub image_path: Option<std::path::PathBuf>,
+    /// Its width on the page, in pixels of 1/96 inch.
+    pub width: Option<u32>,
+    /// It comes after the cell's text, not before it.
+    pub below_text: bool,
 }
 
 impl TableCell {

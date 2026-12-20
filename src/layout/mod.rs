@@ -124,7 +124,13 @@ pub struct HeadingRef {
 pub struct FigureRef {
     pub first_line: usize,
     pub rows: u16,
+    /// Where it starts, and the columns it may take.
+    pub x: u16,
+    pub cols: u16,
     pub element: usize,
+    /// Which of the pictures in the cells of a table; 0 for a figure of its
+    /// own.
+    pub nth: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -136,6 +142,11 @@ pub struct LayoutOptions {
     /// Rows for each figure that can be drawn, by element index. Figures not
     /// listed are shown as a caption line only.
     pub figure_rows: HashMap<usize, u16>,
+    /// The pictures in table cells that can be drawn, by the table's element
+    /// index and their number in it: rows for each column of their width.
+    pub cell_pictures: HashMap<(usize, usize), f32>,
+    /// Rows a picture in a cell may take.
+    pub tallest: u16,
     /// Element indices of headings whose section is folded (closed).
     pub folds: HashSet<usize>,
 }
@@ -334,6 +345,15 @@ impl DocLayout {
     pub fn heading_at(&self, line: usize) -> Option<&HeadingRef> {
         let i = self.headings.partition_point(|h| h.line <= line);
         i.checked_sub(1).map(|i| &self.headings[i])
+    }
+
+    /// The last line of the pictures drawn over `line`.
+    pub fn pictures_end(&self, line: usize) -> Option<usize> {
+        let ends = self.figures.iter().map(|f| {
+            let end = f.first_line + usize::from(f.rows);
+            (f.first_line..end).contains(&line).then(|| end - 1)
+        });
+        ends.max().flatten()
     }
 
     /// The figure drawn on `line`, with its index.
