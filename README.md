@@ -172,6 +172,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 |------|--------|
 | `Space f f`, `Space Space` | Find a file in your library folders |
 | `Space f b` | Find a file in this document's folder and below |
+| `Space f s`, `Space f S` | Search inside the files of your library, or of this folder |
 | `Space f i` | Find a conversation with Claude Code, by its title or folder |
 | `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
 | `Space b b` | Back to the tab used before this one |
@@ -182,6 +183,8 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `:qa` | Quit with every tab |
 
 The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `wodu` without a file opens it, and `wodu folder` opens it on that folder.
+
+**Inside the files.** `Space f s` lists the paragraphs, in Word and Markdown files alike, that have every word you type, in any order. `Enter` opens the document there with the words lit, `n` goes on to the next place, and `Space f r` brings the list back. Footnotes and comments are searched too. Nothing is indexed: the files are read as you type, 12,000 of them in about a second on an M2 Mac, longer the first time. Old `.doc` files are left out.
 
 Tell it where your documents are in the [settings file](#settings):
 
@@ -268,7 +271,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space /` | All keys |
 | `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
-| `Space f` + key | Files: `f` in the library, `b` in this folder, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
+| `Space f` + key | Files: `f` in the library, `b` in this folder, `s` `S` search inside them, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` `v` sidebar on changes, comments, or both with the notes, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |

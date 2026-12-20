@@ -570,6 +570,7 @@ impl App {
     fn close_picker(&mut self, accept: bool) {
         let Some(p) = self.picker.take() else { return };
         self.tab.last_picker = Some((p.source.clone(), p.list.query.clone()));
+        self.last_grep = None;
         let to = p.target().filter(|_| accept);
         // Close the folds the previews opened; the choice opens its own.
         if self.tab.reader.folds != p.origin.folds {

@@ -23,7 +23,7 @@ src/
 ├── state.rs             # App state
 ├── claude/              # `wodu claude`: Claude Code's transcripts as Markdown
 ├── ui/                  # TUI (ratatui): app and event loop, tabs, opening files, finder, pickers
-├── finder/              # Reading folders and ranking files for the finder (no drawing)
+├── finder/              # Reading folders, ranking files, searching inside them (no drawing)
 ├── export.rs            # Export formats: markdown, JSON, CSV, text
 ├── ansi.rs              # ANSI color export
 ├── equation.rs          # OMML to Unicode text (library only)

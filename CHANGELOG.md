@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Search inside files.** `Space f s` finds the paragraphs that have every word you type, in all the Word and Markdown files of your library, and `Space f S` in those of this folder. `Enter` opens the document at that place; `Space f r` brings the list back.
 - **Changes, comments and notes together.** The review sidebar (`R`) opens on all of them in the order of the text, each with its kind, author and date, as Word's reviewing pane does. `]v` and `[v` go to the next and previous one, whatever it is, and `Space f v` lists them. The tabs and keys for one kind are as they were.
 
 ## [0.4.0] - 2026-12-20

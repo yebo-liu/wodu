@@ -209,6 +209,10 @@ pub enum LeaderCmd {
     FindInFolder,
     /// `Space f i`: find a conversation with Claude Code.
     FindConversation,
+    /// Search inside the library's files (`Space f s`), or this folder's
+    /// (`Space f S`).
+    SearchFiles,
+    SearchFolder,
 }
 
 /// `Ctrl-w` and the key after it: focus between the text and the sidebar.

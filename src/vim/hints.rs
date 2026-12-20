@@ -141,6 +141,8 @@ const LEADER_TABS: &[Hint] = &[
 const LEADER_FIND: &[Hint] = &[
     h("f", "Files in the library"),
     h("b", "Files in this folder"),
+    h("s", "Search inside the library's files"),
+    h("S", "Search inside this folder's files"),
     h("i", "Conversations with Claude (AI)"),
     h("h", "Headings"),
     h("g", "Figure and table captions"),

@@ -186,7 +186,7 @@ pub(super) fn from_root(folder: &Path, roots: &[PathBuf]) -> String {
 }
 
 /// A folder with the home folder as `~`.
-fn short(folder: &Path) -> String {
+pub(super) fn short(folder: &Path) -> String {
     if let Some(rest) = dirs::home_dir().and_then(|h| folder.strip_prefix(h).ok()) {
         return if rest.as_os_str().is_empty() {
             "~".into()
@@ -211,7 +211,7 @@ impl App {
     }
 
     /// The folders `scope` reads.
-    fn roots(&self, scope: &Scope) -> Vec<PathBuf> {
+    pub(super) fn roots(&self, scope: &Scope) -> Vec<PathBuf> {
         match scope {
             Scope::Folder(folder) => vec![folder.clone()],
             Scope::Library if self.library.folders.is_empty() => {
@@ -278,7 +278,7 @@ impl App {
 
     /// The documents read before and how much they are used: the saved ones,
     /// and those in tabs.
-    fn read_before(&self) -> HashMap<PathBuf, f32> {
+    pub(super) fn read_before(&self) -> HashMap<PathBuf, f32> {
         let mut all = match self.persist.then(StateManager::load) {
             Some(Ok(saved)) => saved.read_before(std::time::SystemTime::now()),
             _ => HashMap::new(),
@@ -441,7 +441,7 @@ pub(super) fn line(
 }
 
 /// `text` in `style`, the characters at `hits` (sorted) in bold yellow.
-fn lit(spans: &mut Vec<Span<'static>>, text: &str, hits: &[usize], style: Style) {
+pub(super) fn lit(spans: &mut Vec<Span<'static>>, text: &str, hits: &[usize], style: Style) {
     let strong = Style::default()
         .fg(Color::Yellow)
         .add_modifier(Modifier::BOLD);

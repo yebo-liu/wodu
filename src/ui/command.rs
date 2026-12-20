@@ -237,7 +237,16 @@ impl App {
                 let scope = self.this_folder();
                 self.open_finder(scope);
             }
-            LeaderCmd::Resume => self.resume_picker(),
+            LeaderCmd::SearchFiles => self.open_grep(super::Scope::Library),
+            LeaderCmd::SearchFolder => {
+                let scope = self.this_folder();
+                self.open_grep(scope);
+            }
+            LeaderCmd::Resume => {
+                if !self.resume_grep() {
+                    self.resume_picker();
+                }
+            }
             LeaderCmd::GrepWord => {
                 match crate::reader::text::word_under(&self.tab.layout, self.tab.reader.cursor) {
                     Some(word) => self.open_picker_with(PickKind::Text, &word),

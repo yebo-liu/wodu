@@ -20,6 +20,8 @@ pub(super) enum Goes {
     Front,
     /// The same, at this place in it.
     At(Option<String>),
+    /// The same, at a paragraph found by searching inside files.
+    Found(super::grep::Wanted),
     /// Behind the tab in front: the nth file on the command line.
     Behind(usize),
     /// Where a link in document `from` was followed, at this place.
@@ -29,6 +31,13 @@ pub(super) enum Goes {
     },
     /// In place of its older self.
     Again,
+}
+
+impl Goes {
+    /// The reader waits to see it.
+    fn shown(&self) -> bool {
+        !matches!(self, Goes::Behind(_) | Goes::Again)
+    }
 }
 
 /// A file that has loaded, or failed to.
@@ -88,8 +97,12 @@ impl App {
         let path = absolute(path);
         let open = self.tabs().position(|t| same_file(t.path(), &path));
         if let Some(i) = open {
-            if matches!(goes, Goes::Front | Goes::At(_)) {
+            if matches!(goes, Goes::Front | Goes::At(_) | Goes::Found(_)) {
                 self.go_to_tab(i);
+            }
+            if let Goes::Found(wanted) = goes {
+                self.sync_layout();
+                self.go_to_found(&wanted, true);
             }
             return;
         }
@@ -102,7 +115,7 @@ impl App {
         if !path.exists() {
             return self.cannot_open(format!("File not found: {}", path.display()));
         }
-        let seen = matches!(goes, Goes::Front | Goes::At(_) | Goes::Here { .. });
+        let seen = goes.shown();
         if seen {
             self.message = Some(format!("Opening {}…", file_name(&path)));
             self.message_is_error = false;
@@ -171,6 +184,7 @@ impl App {
             || self.reading_aside()
             || self.picker.is_some()
             || self.finder.is_some()
+            || self.grep.is_some()
             || self.tab_list.is_some()
         {
             return false;
@@ -195,7 +209,7 @@ impl App {
                     .clone()
                     .or_else(|| document::convert::notice(&loaded.path));
                 // A file that loads behind leaves an error where it is.
-                let shown = matches!(goes, Goes::Front | Goes::At(_) | Goes::Here { .. });
+                let shown = goes.shown();
                 if shown || (notice.is_some() && !self.message_is_error) {
                     self.message = notice;
                     self.message_is_error = false;
@@ -204,8 +218,13 @@ impl App {
                     Goes::Here { place, .. } | Goes::At(place) => place.clone(),
                     _ => None,
                 };
+                let found = match &goes {
+                    Goes::Found(wanted) => Some(wanted.clone()),
+                    _ => None,
+                };
                 let mut startup = Startup {
                     place,
+                    found,
                     ..Startup::default()
                 };
                 if goes == Goes::Again {
@@ -226,7 +245,7 @@ impl App {
                     Goes::Here { from, .. } if self.tab.path() == from => self.visit(tab),
                     // Another tab came to the front meanwhile.
                     Goes::Here { .. } => self.show_in_front(tab),
-                    Goes::Front | Goes::At(_) => self.show_in_front(tab),
+                    Goes::Front | Goes::At(_) | Goes::Found(_) => self.show_in_front(tab),
                     Goes::Behind(n) => {
                         tab.order = Some(n);
                         if self.tab.blank {

@@ -1226,3 +1226,83 @@ fn changes_comments_and_notes_are_read_together() {
     s.keys("inserted");
     assert!(s.text().contains("✎ Inserted  new") && !s.text().contains("✎ Deleted"));
 }
+
+#[test]
+fn words_are_found_inside_files() {
+    let dir = Folder::new("grep");
+    dir.word("paper.docx");
+    let note = |name: &str, text: &str| std::fs::write(dir.0.join(name), text).unwrap();
+    let filler = "Some other paragraph.\n\n".repeat(40);
+    note(
+        "plumes.md",
+        &format!("# Plumes\n\nA *mantle* plume.\n\n{filler}The **mantle** under a [plume](x.md) is hot.\n\n{filler}"),
+    );
+    note("crust.md", "# Crust\n\nNo mantle here.\n\nA plume there.\n");
+    std::fs::create_dir_all(dir.0.join("sub")).unwrap();
+    note("sub/deep.md", "mantle plume, deep\n");
+    let mut s = library(&dir);
+    s.keys(" fs");
+    assert!(s.text().contains("Type words"), "{}", s.text());
+    s.keys("mantle plu");
+    s.settle();
+    let text = s.text();
+    assert!(text.contains("Search in files 3 in 2 files"), "{text}");
+    assert!(!text.contains("crust.md"), "{text}");
+    // Enter opens the file at that paragraph, with the words lit.
+    let row = |s: &Screen, words: &str| {
+        let rows = s.rows();
+        let rows = rows
+            .iter()
+            .filter(|r| r.contains(".md  ") || r.contains(".md "));
+        rows.take(3)
+            .position(|r| r.contains(words))
+            .unwrap_or_else(|| panic!("{words}\n{}", s.text()))
+    };
+    let down = row(&s, "is hot");
+    s.keys("\x1b");
+    s.keys(&"j".repeat(down));
+    s.keys("\r");
+    s.settle();
+    assert_eq!(s.front(), "plumes.md");
+    assert!(s.text().contains("The mantle under a plume is hot."));
+    assert!(s.app.tab.reader.highlight);
+
+    // The list comes back as it was; a file that is open is not opened again.
+    s.keys(" fr");
+    assert!(s.text().contains("3 in 2 files"), "{}", s.text());
+    let up = s.app.tab_count();
+    s.keys("gg");
+    let first = row(&s, "A *mantle* plume");
+    s.keys(&"j".repeat(first));
+    s.keys("\r");
+    s.settle();
+    assert_eq!((s.app.tab_count(), s.front()), (up, "plumes.md".into()));
+    assert!(s.text().contains("A mantle plume."), "{}", s.text());
+
+    // This folder only, and more letters of the same word.
+    s.keys(" fSmantle");
+    s.settle();
+    s.keys(" plume deep");
+    s.settle();
+    assert!(s.text().contains("1 in 1 file in"), "{}", s.text());
+    s.keys("er");
+    s.settle();
+    assert!(s.text().contains("No matches"), "{}", s.text());
+    assert!(!s.keys("\x1b\x1b"));
+    assert_eq!(s.front(), "plumes.md");
+}
+
+#[test]
+fn words_found_in_a_comment_lead_to_what_it_is_about() {
+    let mut s = Screen::with(vec![reviewed()]);
+    let wanted = super::grep::Wanted {
+        query: "this so".into(),
+        text: "Is this so?".into(),
+        nth: 0,
+    };
+    s.app.go_to_found(&wanted, true);
+    s.draw();
+    assert!(s.text().contains("In a comment here"));
+    s.keys("\r");
+    assert!(s.text().contains("Is this so?"), "{}", s.text());
+}

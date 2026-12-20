@@ -71,6 +71,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.finder.is_some() {
         app.draw_finder(f, rows[0]);
     }
+    if app.grep.is_some() {
+        app.draw_grep(f, rows[0]);
+    }
     if app.tab_list.is_some() {
         app.draw_tab_list(f, rows[0]);
     }
@@ -261,6 +264,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         || app.cmdline.is_some()
         || app.picker.is_some()
         || app.finder.is_some()
+        || app.grep.is_some()
         || app.tab_list.is_some()
         || app.outline_focused();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
@@ -276,6 +280,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let (badge, badge_bg) = match (app.outline_focused(), app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
         _ if app.finder.is_some() => (" FIND ", Color::Cyan),
+        _ if app.grep.is_some() => (" SEARCH ", Color::Cyan),
         _ if app.tab_list.is_some() => (" TABS ", Color::Cyan),
         (true, _) => (" OUTLINE ", Color::Green),
         (
@@ -452,6 +457,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     (
         "Files",
         "Space f f or Space Space find a file   Space f b in this folder   :e path",
+    ),
+    (
+        "",
+        "Space f s search inside the files   Space f S in this folder only",
     ),
     (
         "",

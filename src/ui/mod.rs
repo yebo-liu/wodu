@@ -9,6 +9,7 @@ mod draw;
 mod figures;
 mod finder;
 mod follow;
+mod grep;
 mod listbox;
 mod noninteractive;
 mod open;
@@ -80,6 +81,8 @@ struct Startup {
     outline: bool,
     /// The heading or block a link named.
     place: Option<String>,
+    /// The paragraph a search inside files found.
+    found: Option<grep::Wanted>,
 }
 
 pub struct App {
@@ -117,6 +120,9 @@ pub struct App {
     fronted: u64,
     /// The file finder (`Space f f`).
     finder: Option<Finder>,
+    /// Searching inside files (`Space f s`), and the last one closed.
+    grep: Option<grep::Grep>,
+    last_grep: Option<grep::Grep>,
     /// The files it found before, by where it looked, and where last.
     found: HashMap<Scope, Vec<crate::finder::rank::Entry>>,
     last_scope: Scope,
@@ -192,6 +198,8 @@ impl App {
             seats: 0,
             fronted: 0,
             finder: None,
+            grep: None,
+            last_grep: None,
             found: HashMap::new(),
             last_scope: Scope::Library,
             library: config.library.clone(),
@@ -379,6 +387,9 @@ impl App {
         if let Some(place) = s.place {
             self.goto_place(&place, false);
         }
+        if let Some(found) = s.found {
+            self.go_to_found(&found, false);
+        }
     }
 
     /// The first line drawn: the reader's `top`, or a step of a page animation.
@@ -485,6 +496,9 @@ impl App {
         }
         if self.finder.is_some() {
             return self.finder_key(key);
+        }
+        if self.grep.is_some() {
+            return self.grep_key(key);
         }
         if self.tab_list.is_some() {
             self.tab_list_key(key);
@@ -649,7 +663,10 @@ impl App {
 
     fn handle_mouse(&mut self, mouse: MouseEvent) {
         self.tab.anim = None;
-        let choosing = self.picker.is_some() || self.finder.is_some() || self.tab_list.is_some();
+        let choosing = self.picker.is_some()
+            || self.finder.is_some()
+            || self.grep.is_some()
+            || self.tab_list.is_some();
         if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || choosing {
             return;
         }
@@ -824,6 +841,7 @@ impl App {
             page: cli.page,
             outline: cli.outline,
             place: cli.place.clone(),
+            found: None,
         };
         self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
         let mut tab = self.new_tab(document, figures, startup);
@@ -843,12 +861,14 @@ impl App {
         let loaded = self.take_loaded();
         self.repaint |= loaded;
         self.look_at_file();
-        loaded | self.tick_finder()
+        loaded | self.tick_finder() | self.tick_grep()
     }
 
     /// Other threads are at work: look in on them often.
     fn busy(&self) -> bool {
-        self.opener.is_loading() || self.finder.as_ref().is_some_and(Finder::reading)
+        self.opener.is_loading()
+            || self.finder.as_ref().is_some_and(Finder::reading)
+            || self.grep.as_ref().is_some_and(grep::Grep::reading)
     }
 }
 

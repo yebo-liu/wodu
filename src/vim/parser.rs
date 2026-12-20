@@ -648,6 +648,8 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('f'), 'f') => run(L::FindFile),
         (Some('f'), 'b') => run(L::FindInFolder),
         (Some('f'), 'i') => run(L::FindConversation),
+        (Some('f'), 's') => run(L::SearchFiles),
+        (Some('f'), 'S') => run(L::SearchFolder),
         (Some('f'), 'h') => pick(PickKind::Headings),
         (Some('f'), 'g') => pick(PickKind::Captions),
         (Some('f'), 'c') => pick(PickKind::Citations),
