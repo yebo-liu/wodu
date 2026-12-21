@@ -97,6 +97,9 @@ fn at_most(source: &str, width: usize) -> Drawing {
     }
     let blank = rows.iter().take_while(|r| r.is_empty()).count();
     rows.drain(..blank);
+    if has_long_arrows(source) {
+        shorten(&mut rows);
+    }
     if rows.is_empty() {
         return Err(Why::Unknown);
     }
@@ -104,6 +107,26 @@ fn at_most(source: &str, width: usize) -> Drawing {
         return Err(Why::Wide);
     }
     Ok(rows)
+}
+
+/// Whether `source` is boxes joined by arrows. In a chart, the distance
+/// between two rows means something.
+fn has_long_arrows(source: &str) -> bool {
+    static BOXES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?mi)^\s*(flowchart|graph|stateDiagram|classDiagram|erDiagram)\b")
+            .expect("a valid pattern")
+    });
+    BOXES.is_match(source)
+}
+
+/// Leave one of the rows, alike and following each other, where lines only
+/// go down.
+fn shorten(rows: &mut Vec<String>) {
+    let only_down = |row: &str| {
+        row.chars()
+            .all(|c| matches!(c, ' ' | '│' | '┃' | '║' | '┆' | '┊'))
+    };
+    rows.dedup_by(|row, above| row == above && only_down(row));
 }
 
 /// What a character of a drawing is, for its colour.
@@ -149,6 +172,23 @@ mod tests {
         assert!(across.lines().count() < down.lines().count(), "{down}");
         assert!(down.lines().all(|l| l.width() <= 30), "{down}");
         assert_eq!(*draw(source, 8), Err(Why::Wide));
+    }
+
+    #[test]
+    fn arrows_are_short_and_whole() {
+        let drawn = text(
+            "flowchart TD\n  A[One] --> B[Two]\n  A -->|why| C[Three]",
+            60,
+        );
+        let rows: Vec<&str> = drawn.lines().collect();
+        assert!(rows.windows(2).all(|r| r[0] != r[1]), "{drawn}");
+        assert!(rows.len() < 14, "{drawn}");
+        for words in ["One", "Two", "Three", "why"] {
+            assert!(drawn.contains(words), "{drawn}");
+        }
+        // The rows of a chart stay as they are.
+        assert!(!has_long_arrows("xychart-beta\n  line [1, 2]"));
+        assert!(has_long_arrows("%% note\nstateDiagram-v2\n  a --> b"));
     }
 
     #[test]
