@@ -246,6 +246,65 @@ fn links_lead_to_files() {
 }
 
 #[test]
+#[cfg(unix)]
+fn paths_are_links_as_they_stand() {
+    let files = ["n.md", "a_b_c.html", "x y.md", "end).md"];
+    let dir = Folder::new("md_paths", &files);
+    let at = dir.0.display().to_string();
+    let links = |text: &str| -> Vec<(String, String)> {
+        let d = parse(text, &dir.0.join("n.md"));
+        let runs = runs(&d, 0).iter();
+        runs.filter_map(|r| Some((r.text.clone(), r.meta.link.clone()?)))
+            .collect()
+    };
+    let link = |text: String, to: String| vec![(text, to)];
+    let html = format!("{at}/a_b_c.html");
+
+    // In a sentence, by itself, in brackets, after Chinese.
+    for (before, after) in [("see ", ". Then"), ("", ""), ("(", ")"), ("见", "，好")] {
+        for scheme in ["file://", ""] {
+            let path = format!("{scheme}{html}");
+            assert_eq!(
+                links(&format!("{before}{path}{after}")),
+                link(path, html.clone())
+            );
+        }
+    }
+    // A space as an address has it, and in code; a line; a bracket of its own.
+    let spaced = format!("{at}/x y.md");
+    let address = format!("file://{at}/x%20y.md");
+    assert_eq!(links(&address), link(address.clone(), spaced.clone()));
+    let code = format!("`{spaced}`");
+    assert_eq!(links(&code), link(spaced.clone(), spaced));
+    let line = format!("{html}:10:3");
+    assert_eq!(links(&format!("at {line},")), link(line, html.clone()));
+    let bracket = format!("{at}/end).md");
+    assert_eq!(links(&bracket), link(bracket.clone(), bracket));
+    // A file that is gone: an address says so, a path is only words.
+    assert_eq!(
+        links("file:///no/such.html."),
+        link(
+            "file:///no/such.html".into(),
+            "missing:/no/such.html".into()
+        )
+    );
+    for words in [
+        "/no/such.html",
+        "/help and /usr",
+        "and/or",
+        "`/usr`",
+        "~/",
+        "a//b",
+    ] {
+        assert_eq!(links(words), [], "{words}");
+    }
+    // Links stay what they are, and tags beside a path are tags.
+    assert_eq!(links("https://x.org/usr/bin")[0].1, "https://x.org/usr/bin");
+    let d = parse(&format!("{html} #tag"), &dir.0.join("n.md"));
+    assert!(run(&d, 0, "#tag").formatting.tag);
+}
+
+#[test]
 fn pictures_stand_by_themselves() {
     let dir = Folder::new(
         "md_pictures",

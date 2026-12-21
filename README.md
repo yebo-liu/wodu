@@ -147,6 +147,7 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 | Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
 | `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
 | `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
+| `file:///x.html`, `/Users/me/x.md`, `~/x.md:10`, in text or `code` | A link too, if the file is there. What wodu does not read opens in its own app |
 | `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |

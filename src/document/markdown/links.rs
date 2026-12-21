@@ -16,6 +16,14 @@ use crate::layout::wrap::MISSING;
 /// `https:`, `mailto:`, `zotero:`, but not `C:`.
 static SCHEME: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?i)[a-z][a-z0-9+.-]+:").unwrap());
 
+/// Where a path may stand in running text: `file:///x`, `/x/y`, `~/x`, but
+/// not the end of `and/or`, `a//b` or `https://x`.
+static PATH: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(?:^|[^A-Za-z0-9_./~:\\-]|:\s?)((?:file://|~?/)[^\s<>"“”`|，。；、]+)"#).unwrap()
+});
+/// A line in a file, as compilers and Claude Code write it: `a.rs:10:3`.
+static LINE: Lazy<Regex> = Lazy::new(|| Regex::new(r":\d+(?:[:-]\d+)?$").unwrap());
+
 /// A list of the vault's files is good for this long: long enough to follow
 /// a few links, short enough to see a new note.
 const FRESH: Duration = Duration::from_secs(10);
@@ -165,6 +173,58 @@ impl Vault {
             Some(path) => format!("{}{place}", path.display()),
             None => format!("{MISSING}{name}"),
         }
+    }
+
+    /// The target of a path written as itself, without a link's brackets:
+    /// `file:///x.html`, `/x/y.md`, `~/x.md:10`. A plain path has to be
+    /// there: `/help` and `/usr` are words.
+    pub fn written(&self, path: &str) -> Option<String> {
+        if path.starts_with("file://") {
+            return Some(self.link(path));
+        }
+        let below = path.strip_prefix("~/").or_else(|| {
+            let below = path.strip_prefix('/')?;
+            below.trim_end_matches('/').contains('/').then_some(below)
+        })?;
+        if below.is_empty() || path.contains('\n') {
+            return None;
+        }
+        let there = |path: &str| {
+            let path = crate::config::expand_home(path);
+            path.exists().then(|| path.display().to_string())
+        };
+        there(path).or_else(|| there(&LINE.replace(path, "")))
+    }
+
+    /// The paths in running `text`: where each starts and ends, and its
+    /// target. Punctuation after one is the sentence's, unless a file's name
+    /// has it.
+    pub fn paths_in(&self, text: &str) -> Vec<(usize, usize, String)> {
+        if !text.contains('/') {
+            return Vec::new();
+        }
+        let ends = |c: char| ".,;:!?)]}'’*…！？：）】」".contains(c);
+        let found = PATH.captures_iter(text).filter_map(|c| c.get(1));
+        found
+            .filter_map(|m| {
+                let whole = m.as_str();
+                let bare = whole.trim_end_matches(ends);
+                let mut path = whole;
+                loop {
+                    let target = self.written(path).filter(|t| !t.starts_with(MISSING));
+                    if let Some(target) = target {
+                        return Some((m.start(), m.start() + path.len(), target));
+                    }
+                    if path.len() <= bare.len() {
+                        break;
+                    }
+                    path = &path[..path.len() - path.chars().next_back()?.len_utf8()];
+                }
+                // An address is meant as one: say that its file is gone.
+                let target = self.written(bare)?;
+                Some((m.start(), m.start() + bare.len(), target))
+            })
+            .collect()
     }
 
     /// The file or folder at `name`, seen from the note.

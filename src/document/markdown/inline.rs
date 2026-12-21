@@ -107,6 +107,9 @@ impl<'r, 'v> Inline<'r, 'v> {
             NodeValue::Code(code) => {
                 let mut style = style.clone();
                 style.formatting.code = true;
+                if style.link.is_none() {
+                    style.link = self.reader.vault.written(&code.literal);
+                }
                 self.push(&code.literal, &style);
             }
             NodeValue::Emph(_) => self.within(node, style, |s| s.formatting.italic = true),
@@ -256,7 +259,8 @@ impl<'r, 'v> Inline<'r, 'v> {
         }
     }
 
-    /// Text as the file has it: lines joined, citations and tags found.
+    /// Text as the file has it: lines joined, paths, citations and tags
+    /// found.
     fn text(&mut self, text: &str, style: &Style) {
         if let Some(script) = style.script {
             return self.push(&script.of(text), style);
@@ -264,6 +268,21 @@ impl<'r, 'v> Inline<'r, 'v> {
         if style.link.is_some() || style.formatting.code {
             return self.push(text, style);
         }
+        let mut at = 0;
+        for (start, end, target) in self.reader.vault.paths_in(text) {
+            self.words(&text[at..start], style);
+            let link = Style {
+                link: Some(target),
+                ..style.clone()
+            };
+            self.push(&text[start..end], &link);
+            at = end;
+        }
+        self.words(&text[at..], style);
+    }
+
+    /// Text without links: its citations and tags found.
+    fn words(&mut self, text: &str, style: &Style) {
         let mut found: Vec<(usize, usize, Vec<CitedItem>)> = Vec::new();
         for m in BRACKET.find_iter(text) {
             let items: Vec<CitedItem> = KEY
