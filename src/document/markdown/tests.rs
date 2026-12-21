@@ -176,9 +176,26 @@ fn money_is_not_maths() {
 
 #[test]
 fn single_line_breaks() {
-    // Standard Markdown joins lines, with no space in Chinese.
-    assert_eq!(show("one\ntwo"), ["one two"]);
-    assert_eq!(show("一行\n两行"), ["一行两行"]);
+    // Lines wrapped at a column are joined, with no space in Chinese.
+    let wrapped = "Sand is carried along the shore by waves that\nmeet it at an angle, and it is lost where the\ncoast turns.";
+    assert_eq!(drawn(&read(wrapped), 200), [wrapped.replace('\n', " ")]);
+    let wrapped =
+        "板块运动的驱动力主要来自俯冲板片的下拉作用以及\n洋中脊的推力，而地幔对流的作用仍有争议。";
+    assert_eq!(drawn(&read(wrapped), 200), [wrapped.replace('\n', "")]);
+    // Lines that are not wrapped stay, and so do those of a list of facts.
+    let chat = "[2024-05-04 12:51] Li: 也博，我的问题主要就是从 gplates 里面可以导出 active 的俯冲带\n[2024-05-04 12:53] Me: ok\n[2024-05-04 12:53] Li:\n您先忙";
+    assert_eq!(drawn(&read(chat), 200), chat.lines().collect::<Vec<_>>());
+    let facts = format!(
+        "{}\n\n**Status:** a draft that goes on for a while, and longer\n**Date:** today",
+        wrapped
+    );
+    assert_eq!(
+        drawn(&read(&facts), 200)[2..],
+        [
+            "Status: a draft that goes on for a while, and longer",
+            "Date: today"
+        ]
+    );
     assert_eq!(show("one  \ntwo<br>three"), ["one", "two", "three"]);
     let vault = Folder::new("md_breaks", &[".obsidian/app.json", "n.md"]);
     let d = parse("one\ntwo", &vault.0.join("n.md"));
@@ -370,7 +387,7 @@ fn files_as_they_come() {
     assert!(show("").len() <= 1);
     assert_eq!(
         show("\u{feff}# Top\r\n\r\none\r\ntwo\r\n"),
-        ["■ Top", "", "one two"]
+        ["■ Top", "", "one", "two"]
     );
     for odd in [
         "- ",

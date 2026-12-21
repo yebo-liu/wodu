@@ -3,11 +3,12 @@
 //! elements in a row, with what they stand in (quotes, callouts, list items)
 //! kept beside them as [`Frame`]s.
 
+mod breaks;
 mod html;
 mod inline;
 pub mod links;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -19,7 +20,7 @@ use super::loader::{build_metadata, extract_title};
 use super::models::*;
 use html::{Part, Tag};
 use inline::{Inline, Piece};
-use links::Vault;
+use links::{Breaks, Vault};
 
 /// Read the Markdown file at `path`.
 pub fn load(path: &Path, image_options: ImageOptions) -> Result<Document> {
@@ -81,6 +82,9 @@ pub fn parse(text: &str, path: &Path) -> Document {
     let root = parse_document(&arena, &text, &options());
 
     let mut reader = Reader::new(&vault);
+    if vault.breaks == Breaks::Meant {
+        reader.breaks = breaks::meant(&text, root);
+    }
     // Notes are numbered by their definitions, which comrak puts in the
     // order they are referred to; references need the numbers first.
     let definitions: Vec<(&AstNode, String)> = root
@@ -148,6 +152,8 @@ fn is_picture(target: &str) -> bool {
 struct Reader<'v> {
     vault: &'v Vault,
     title: Option<String>,
+    /// The lines whose break is meant.
+    breaks: HashSet<usize>,
     elements: Vec<DocumentElement>,
     frames: HashMap<usize, Vec<Frame>>,
     places: HashMap<String, (usize, usize)>,
@@ -170,6 +176,7 @@ impl<'v> Reader<'v> {
         Reader {
             vault,
             title: None,
+            breaks: HashSet::new(),
             elements: Vec::new(),
             frames: HashMap::new(),
             places: HashMap::new(),

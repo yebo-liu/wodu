@@ -33,14 +33,24 @@ const MOST: usize = 100_000;
 /// The files of a folder by name, in lower case.
 type Names = HashMap<String, Vec<PathBuf>>;
 
+/// What a single line break in a paragraph does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Breaks {
+    /// It ends the line, as in Obsidian.
+    Keep,
+    /// It joins the lines, as in standard Markdown, and in Obsidian when its
+    /// settings say so.
+    Join,
+    /// It joins them where the text was wrapped (see `breaks`).
+    Meant,
+}
+
 /// The notes a file belongs with.
 pub struct Vault {
     root: PathBuf,
     /// The folder of the file itself.
     folder: PathBuf,
-    /// A single line break joins the lines (standard Markdown). Obsidian
-    /// keeps it, unless told otherwise.
-    pub joins_lines: bool,
+    pub breaks: Breaks,
     names: OnceLock<Arc<Names>>,
     /// What is in the folders looked into.
     folders: Mutex<HashMap<PathBuf, Vec<OsString>>>,
@@ -53,11 +63,15 @@ impl Vault {
         let folder = file.parent().unwrap_or(Path::new("")).to_path_buf();
         let above = |mark: &str| folder.ancestors().find(|f| f.join(mark).exists());
         let obsidian = above(".obsidian");
-        let joins_lines = obsidian.is_none_or(strict_line_breaks);
+        let breaks = match obsidian {
+            None => Breaks::Meant,
+            Some(vault) if strict_line_breaks(vault) => Breaks::Join,
+            Some(_) => Breaks::Keep,
+        };
         let root = obsidian.or_else(|| above(".git")).unwrap_or(&folder);
         Vault {
             root: root.to_path_buf(),
-            joins_lines,
+            breaks,
             names: OnceLock::new(),
             folders: Mutex::default(),
             folder,
@@ -396,7 +410,7 @@ pub(super) mod tests {
         );
         let at = |f: &str| dir.0.join(f);
         let v = Vault::of(&at("a/note.md"));
-        assert!(!v.joins_lines);
+        assert_eq!(v.breaks, Breaks::Keep);
         assert_eq!(v.find("Plume"), Some(at("Plume.md")));
         assert_eq!(v.find("only HERE"), Some(at("b/deep/Only here.md")));
         // One file has one name, however a link spells it.
@@ -419,7 +433,7 @@ pub(super) mod tests {
     fn targets_as_they_are_kept() {
         let dir = Folder::new("targets", &["a/note.md", "my note.md", "a/x#1.md"]);
         let v = Vault::of(&dir.0.join("a/note.md"));
-        assert!(v.joins_lines, "no vault: standard Markdown");
+        assert_eq!(v.breaks, Breaks::Meant, "no vault");
         let note = dir.0.join("my note.md").display().to_string();
         assert_eq!(
             v.link("../my%20note.md#Some%20part"),
@@ -440,7 +454,7 @@ pub(super) mod tests {
         let dir = Folder::new("breaks", &[".obsidian/app.json", "n.md"]);
         let strict = r#"{"strictLineBreaks": true}"#;
         fs::write(dir.0.join(".obsidian/app.json"), strict).unwrap();
-        assert!(Vault::of(&dir.0.join("n.md")).joins_lines);
+        assert_eq!(Vault::of(&dir.0.join("n.md")).breaks, Breaks::Join);
     }
 
     #[test]

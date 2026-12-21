@@ -160,6 +160,24 @@ pub fn plain_graphemes(text: &str, style: Style) -> Vec<Grapheme<'_>> {
     out
 }
 
+/// A Chinese or Japanese character, or their punctuation.
+pub fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FE30}'..='\u{FE4F}'
+        | '\u{FF00}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
+}
+
+/// Whether a line may end between `a` and `b`, which no space parts: beside
+/// a Chinese or Japanese character, but not before a comma or a closing
+/// bracket, nor after an opening one.
+fn parts(a: &str, b: &str) -> bool {
+    let (Some(a), Some(b)) = (a.chars().next_back(), b.chars().next()) else {
+        return false;
+    };
+    (is_cjk(a) || is_cjk(b))
+        && !"，。、；：？！）》」』】〉〕］｝”’…—～·ー々％,.;:?!)]}%'\"".contains(b)
+        && !"（《「『【〈〔［｛“‘([{#@$￥¥".contains(a)
+}
+
 /// Wrap graphemes to `width` columns. Returns, per line, the indices of the
 /// graphemes drawn on it. Newlines end a line and are not drawn; a space that
 /// would overflow a full line is dropped. Always returns at least one line.
@@ -186,6 +204,9 @@ pub fn wrap(gs: &[Grapheme], width: usize) -> Vec<Vec<usize>> {
                 w.line_w += 1;
             }
         } else {
+            if w.word.last().is_some_and(|&last| parts(gs[last].s, g.s)) {
+                w.flush_word();
+            }
             w.word.push(i);
             w.word_w += g.width;
         }
@@ -254,6 +275,17 @@ mod tests {
     #[test]
     fn moves_whole_word_to_next_line() {
         assert_eq!(wrap_text("hello world", 8), vec!["hello ", "world"]);
+    }
+
+    #[test]
+    fn chinese_breaks_between_characters() {
+        // Not a word to be moved whole to the next line.
+        assert_eq!(wrap_text("Li: 板块重建", 8), ["Li: 板块", "重建"]);
+        assert_eq!(wrap_text("和Merdith模型", 9), ["和Merdith", "模型"]);
+        assert_eq!(wrap_text("和Merdith模型", 8), ["和", "Merdith", "模型"]);
+        // No line starts with a comma or ends with an open bracket.
+        assert_eq!(wrap_text("板块，重建", 4), ["板", "块，", "重建"]);
+        assert_eq!(wrap_text("板块（重建）", 6), ["板块", "（重", "建）"]);
     }
 
     #[test]

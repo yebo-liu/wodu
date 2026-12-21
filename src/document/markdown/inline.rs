@@ -6,6 +6,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 use super::html;
+use super::links::Breaks;
 use super::Reader;
 use crate::document::models::{
     Citation, CitationSource, CitedItem, FormattedRun, RunMeta, TextFormatting,
@@ -102,7 +103,7 @@ impl<'r, 'v> Inline<'r, 'v> {
         let value = node.data.borrow().value.clone();
         match value {
             NodeValue::Text(text) => self.text(&text, style),
-            NodeValue::SoftBreak if self.reader.vault.joins_lines => self.joins = true,
+            NodeValue::SoftBreak if self.joined(node) => self.joins = true,
             NodeValue::SoftBreak | NodeValue::LineBreak => self.push("\n", style),
             NodeValue::Code(code) => {
                 let mut style = style.clone();
@@ -334,6 +335,18 @@ impl<'r, 'v> Inline<'r, 'v> {
             self.pieces.push(Piece::Run(run));
         }
         self.push(&text[at..], style);
+    }
+
+    /// Whether the line break `node` only parts the source.
+    fn joined<'a>(&self, node: &'a AstNode<'a>) -> bool {
+        match self.reader.vault.breaks {
+            Breaks::Keep => false,
+            Breaks::Join => true,
+            Breaks::Meant => {
+                let line = node.data.borrow().sourcepos.start.line;
+                !self.reader.breaks.contains(&line)
+            }
+        }
     }
 
     /// The space a joined line break becomes before `next`. Chinese and
