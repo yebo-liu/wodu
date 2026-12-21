@@ -276,9 +276,10 @@ impl App {
         }
         self.tab.layout_key = key;
         self.tab.look = Some(self.look());
-        if self.images && !self.tab.figures.is_loaded() && !self.tab.blank {
+        let fresh = self.tab.figures.is_loaded() && self.tab.figures.suit(self.background);
+        if self.images && !fresh && !self.tab.blank {
             let graphics = self.graphics();
-            self.tab.figures = Figures::decode(&self.tab.document, graphics);
+            self.tab.figures = Figures::decode(&self.tab.document, graphics, self.background);
         }
         let refold = std::mem::take(&mut self.tab.reader.refold);
         self.tab.relayout_needed = false;
@@ -880,7 +881,7 @@ impl App {
     /// Show the first document and load the others named with it.
     fn start_with(&mut self, document: Document, rest: &[PathBuf], failed: &[String], cli: &Cli) {
         let figures = if self.images {
-            Figures::decode(&document, self.graphics())
+            Figures::decode(&document, self.graphics(), self.background)
         } else {
             Figures::default()
         };

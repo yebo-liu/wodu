@@ -15,7 +15,8 @@ use ratatui_image::{
 
 use crate::document::{Document, DocumentElement};
 use crate::layout::{DocLayout, FigureRef};
-use crate::mermaid;
+use crate::mermaid::{self, picture::Paper};
+use crate::theme::Background;
 use crate::widgets::FigureSlot;
 
 /// Wider images are scaled down on load; a terminal column is never sharper.
@@ -32,6 +33,9 @@ struct Figure {
     /// Columns it is drawn over at most: a small picture in a Markdown file
     /// is not blown up.
     most: Option<u16>,
+    /// Whether the page shows through; its colours are then multiplied by
+    /// their opacity, so that scaling does not darken the edges.
+    clear: bool,
     /// Scaled to so many pixels.
     drawn: Option<((u32, u32), StatefulProtocol)>,
 }
@@ -43,6 +47,8 @@ pub struct Figures {
     figures: HashMap<usize, Figure>,
     /// Those in table cells, by element index and number in the table.
     in_cells: HashMap<(usize, usize), Figure>,
+    /// What the diagrams, if there are any, were drawn for.
+    page: Option<Background>,
 }
 
 /// How this terminal draws pictures. Asks the terminal, so only the thread
@@ -64,9 +70,9 @@ pub fn tallest(window_rows: u16) -> u16 {
 }
 
 impl Figures {
-    /// Decode every extracted figure, to be drawn as `picker` says. Does not
-    /// touch the terminal.
-    pub fn decode(document: &Document, picker: Picker) -> Self {
+    /// Decode every extracted figure, to be drawn as `picker` says on `page`.
+    /// Does not touch the terminal.
+    pub fn decode(document: &Document, picker: Picker, page: Background) -> Self {
         let (cell_w, cell_h) = picker.font_size();
         let cell_ratio = if cell_w > 0 && cell_h > 0 {
             cell_w as f32 / cell_h as f32
@@ -74,12 +80,16 @@ impl Figures {
             0.5
         };
 
-        let load = |path: &Path, width: Option<u32>, widest: u32| {
+        let load = |path: &Path, width: Option<u32>, widest: u32, clear: bool| {
             let mut image = super::colour::read(path)?;
+            let clear = clear && image.color().has_alpha();
+            if clear {
+                image = multiplied(&image);
+            }
             if image.width() > widest {
                 image = image.resize(widest, u32::MAX, FilterType::Triangle);
             }
-            if image.color().has_alpha() {
+            if image.color().has_alpha() && !clear {
                 image = on_white(&image);
             }
             let (w, h) = (image.width().max(1), image.height().max(1));
@@ -90,24 +100,31 @@ impl Figures {
                     px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
                 }),
                 image,
+                clear,
                 drawn: None,
             })
         };
-        let read = |path: &Path, width| load(path, width, MAX_PIXELS_WIDE);
+        let read = |path: &Path, width| load(path, width, MAX_PIXELS_WIDE, false);
         let mut figures = HashMap::new();
         // Made of blocks, no word in a diagram could be read.
-        if picker.protocol_type() != ProtocolType::Halfblocks {
-            let (at, sources) = diagrams(document);
-            let paths = mermaid::picture::pictures(&sources);
-            for (index, path) in at.into_iter().zip(paths) {
+        let paper = match picker.protocol_type() {
+            ProtocolType::Halfblocks => None,
+            // Sixel knows no transparency.
+            ProtocolType::Sixel => Some(Paper::White),
+            ProtocolType::Kitty | ProtocolType::Iterm2 => Some(Paper::Page(page)),
+        };
+        let (at, sources) = diagrams(document);
+        if let Some(paper) = paper {
+            let paths = mermaid::picture::pictures(&sources, paper);
+            for (index, path) in at.iter().zip(paths) {
                 let figure = path.and_then(|p| {
                     let (px, _) = image::image_dimensions(&p).ok()?;
-                    let mut figure = load(&p, None, DIAGRAM_PIXELS_WIDE)?;
+                    let mut figure = load(&p, None, DIAGRAM_PIXELS_WIDE, true)?;
                     let cols = px.div_ceil(DIAGRAM_COLUMN * mermaid::picture::SCALE);
                     figure.most = Some(cols.clamp(1, u32::from(u16::MAX)) as u16);
                     Some(figure)
                 });
-                figures.extend(figure.map(|f| (index, f)));
+                figures.extend(figure.map(|f| (*index, f)));
             }
         }
         let mut in_cells = HashMap::new();
@@ -132,12 +149,19 @@ impl Figures {
             picker: Some(picker),
             figures,
             in_cells,
+            page: (!at.is_empty()).then_some(page),
         }
     }
 
     /// The figures were decoded (images were on at some point).
     pub fn is_loaded(&self) -> bool {
         self.picker.is_some()
+    }
+
+    /// Whether they can be shown on `page`: diagrams are drawn for a light or
+    /// a dark one.
+    pub fn suit(&self, page: Background) -> bool {
+        self.page.is_none_or(|p| p == page)
     }
 
     /// Rows for each figure drawn `cols` wide: its true aspect, but at least 3
@@ -182,7 +206,10 @@ impl Figures {
                 if fig.drawn.as_ref().is_some_and(|(size, _)| *size == (w, h)) {
                     continue;
                 }
-                let scaled = fig.image.resize(w, h, FilterType::Triangle);
+                let mut scaled = fig.image.resize(w, h, FilterType::Triangle);
+                if fig.clear {
+                    scaled = divided(&scaled);
+                }
                 fig.drawn = Some(((w, h), picker.new_resize_protocol(scaled)));
             }
         }
@@ -204,6 +231,27 @@ impl Figures {
             frame.render_stateful_widget(widget, slot.area, protocol);
         }
     }
+}
+
+/// `image` with its colours multiplied by their opacity.
+fn multiplied(image: &DynamicImage) -> DynamicImage {
+    by_opacity(image, |c, a| c * a / 255)
+}
+
+/// The other way.
+fn divided(image: &DynamicImage) -> DynamicImage {
+    by_opacity(image, |c, a| (c * 255).checked_div(a).unwrap_or(0))
+}
+
+fn by_opacity(image: &DynamicImage, change: impl Fn(u32, u32) -> u32) -> DynamicImage {
+    let mut rgba = image.to_rgba8();
+    for p in rgba.pixels_mut() {
+        let a = u32::from(p[3]);
+        for c in 0..3 {
+            p[c] = change(u32::from(p[c]), a).min(255) as u8;
+        }
+    }
+    DynamicImage::ImageRgba8(rgba)
 }
 
 /// The Mermaid diagrams of `document` and their element indices.
@@ -239,6 +287,17 @@ fn on_white(image: &DynamicImage) -> DynamicImage {
 mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn clear_edges_keep_their_colour() {
+        let mut img = RgbaImage::new(2, 1);
+        img.put_pixel(1, 0, Rgba([240, 200, 40, 255]));
+        let image = multiplied(&DynamicImage::ImageRgba8(img));
+        let half = image.resize_exact(1, 1, FilterType::Triangle);
+        let p = divided(&half).to_rgba8().get_pixel(0, 0).0;
+        assert!(p[3] > 100 && p[3] < 150, "{p:?}");
+        assert!(p[0] >= 238 && p[1] >= 198 && p[2] <= 42, "{p:?}");
+    }
 
     #[test]
     fn transparency_becomes_white() {

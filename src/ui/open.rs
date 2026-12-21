@@ -137,6 +137,7 @@ impl App {
         };
         // Only this thread may ask the terminal how it draws pictures.
         let graphics = self.images.then(|| self.graphics());
+        let background = self.background;
         let send = self.opener.send.clone();
         self.opener.loading.push((path.clone(), goes));
         std::thread::spawn(move || {
@@ -144,7 +145,7 @@ impl App {
             let load = || {
                 let document = document::load_document(&path, options)?;
                 let figures = match graphics {
-                    Some(g) => Figures::decode(&document, g),
+                    Some(g) => Figures::decode(&document, g, background),
                     None => Figures::default(),
                 };
                 Ok((document, figures))

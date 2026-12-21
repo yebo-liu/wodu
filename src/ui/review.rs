@@ -985,7 +985,8 @@ impl App {
     /// The picture of a diagram in the app that shows pictures, where a large
     /// one can be looked at closely.
     fn open_diagram(&mut self, code: &str) {
-        let made = crate::mermaid::picture::pictures(&[code]).pop().flatten();
+        use crate::mermaid::picture::{pictures, Paper};
+        let made = pictures(&[code], Paper::White).pop().flatten();
         let opened = match made {
             Some(file) => open_external(&file.to_string_lossy()),
             None => Err("The diagram has no picture".to_string()),

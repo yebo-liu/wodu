@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::theme::Background;
+
 /// The longest one may take.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// Pixels for each unit of the drawing, for sharp letters.
@@ -17,13 +19,38 @@ pub const SCALE: u32 = 2;
 /// Drawings not made again for so long are thrown away.
 const KEPT: Duration = Duration::from_secs(60 * 24 * 60 * 60);
 
+/// What a diagram is drawn on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paper {
+    /// A sheet of its own.
+    White,
+    /// The page of a terminal, which shows through.
+    Page(Background),
+}
+
+impl Paper {
+    /// The colours and the background to ask for. On a dark page the words
+    /// are light, which cannot be read on a fill that the author chose for
+    /// dark ones: such a diagram keeps its white sheet, as does one with a
+    /// theme of its own.
+    fn look(self, source: &str) -> (&'static str, &'static str) {
+        const OWN_THEME: [&str; 4] = ["theme:", "'theme'", "\"theme\"", "themeVariables"];
+        match self {
+            _ if OWN_THEME.iter().any(|t| source.contains(t)) => ("default", "white"),
+            Paper::Page(Background::Light) => ("default", "transparent"),
+            Paper::Page(Background::Dark) if !source.contains("fill:") => ("dark", "transparent"),
+            _ => ("default", "white"),
+        }
+    }
+}
+
 /// Those that could not be drawn: a document that is read again as it grows
 /// does not wait for them again.
 static FAILED: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(Default::default);
 
 /// The picture of each of `sources`, where one can be made. Several are
 /// drawn at the same time.
-pub fn pictures(sources: &[&str]) -> Vec<Option<PathBuf>> {
+pub fn pictures(sources: &[&str], paper: Paper) -> Vec<Option<PathBuf>> {
     let none = || vec![None; sources.len()];
     if sources.is_empty() {
         return none();
@@ -40,7 +67,7 @@ pub fn pictures(sources: &[&str]) -> Vec<Option<PathBuf>> {
         let Some(source) = sources.get(i) else {
             break;
         };
-        let file = picture(source, &tool, &dir);
+        let file = picture(source, paper, &tool, &dir);
         if let Ok(mut made) = made.lock() {
             made[i] = file;
         }
@@ -70,11 +97,12 @@ fn tool() -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-fn picture(source: &str, tool: &Path, dir: &Path) -> Option<PathBuf> {
+fn picture(source: &str, paper: Paper, tool: &Path, dir: &Path) -> Option<PathBuf> {
+    let (theme, background) = paper.look(source);
     let mut hasher = DefaultHasher::new();
     // Another version of the tool may draw it better.
     let made = tool.metadata().and_then(|m| m.modified()).ok();
-    (source, SCALE, made).hash(&mut hasher);
+    (source, SCALE, theme, background, made).hash(&mut hasher);
     let id = hasher.finish();
     if FAILED.lock().is_ok_and(|f| f.contains(&id)) {
         return None;
@@ -88,7 +116,9 @@ fn picture(source: &str, tool: &Path, dir: &Path) -> Option<PathBuf> {
     // Moved into place whole: another wodu may look for it.
     let beside = dir.join(format!("{name}.{}.part", std::process::id()));
     let child = Command::new(tool)
-        .args(["render", "-", "--format", "png", "--background", "white"])
+        .args(["render", "-", "--format", "png"])
+        .args(["--theme", theme, "--theme-precedence", "source"])
+        .args(["--background", background])
         .args(["--scale", &SCALE.to_string(), "--output"])
         .arg(&beside)
         .stdin(Stdio::piped())
@@ -158,10 +188,13 @@ mod tests {
     fn a_picture_is_made_once() {
         let script = r#"for last; do :; done; cat > "$last"; echo x >> "$(dirname "$0")/runs""#;
         let (dir, tool) = with_tool("once", script);
-        let file = picture("graph TD", &tool, &dir).unwrap();
+        let file = picture("graph TD", Paper::White, &tool, &dir).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "graph TD");
-        assert_eq!(picture("graph TD", &tool, &dir), Some(file.clone()));
-        assert_ne!(picture("graph LR", &tool, &dir), Some(file));
+        assert_eq!(
+            picture("graph TD", Paper::White, &tool, &dir),
+            Some(file.clone())
+        );
+        assert_ne!(picture("graph LR", Paper::White, &tool, &dir), Some(file));
         let runs = std::fs::read_to_string(dir.join("runs")).unwrap();
         assert_eq!(runs.lines().count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
@@ -170,9 +203,25 @@ mod tests {
     #[test]
     fn what_the_tool_cannot_draw_leaves_nothing() {
         let (dir, tool) = with_tool("fails", r#"for last; do :; done; echo x > "$last"; exit 1"#);
-        assert_eq!(picture("graph TD", &tool, &dir), None);
+        assert_eq!(picture("graph TD", Paper::White, &tool, &dir), None);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        assert_eq!(picture("graph TD", &dir.join("none"), &dir), None);
+        assert_eq!(
+            picture("graph TD", Paper::White, &dir.join("none"), &dir),
+            None
+        );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn words_are_not_light_on_a_fill_of_the_author() {
+        let dark = Paper::Page(Background::Dark);
+        assert_eq!(dark.look("graph TD").0, "dark");
+        assert_eq!(
+            dark.look("graph TD\n style A fill:#fff"),
+            Paper::White.look("")
+        );
+        let light = Paper::Page(Background::Light);
+        assert_eq!(light.look("style A fill:#fff").1, "transparent");
+        assert_eq!(light.look("%%{init: {'theme': 'dark'}}%%").1, "white");
     }
 }
