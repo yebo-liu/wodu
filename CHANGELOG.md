@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Space b r`, `Ctrl-r` in the first finder and `wodu --last` also bring back a window that had only one document open, and `Space b r` again goes on to the windows closed before it.
 - In Markdown outside an Obsidian vault, lines stay apart unless the file was wrapped at a column by an editor: chats, addresses and lists of facts no longer run together.
 - A wide table of short cells that does not fit shows each row under its headers, several columns to a line, rather than a line for each cell.
 

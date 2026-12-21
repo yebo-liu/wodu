@@ -480,7 +480,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
-        "Space b j by letter   Space b r the tabs of last time (or wodu --last)",
+        "Space b j by letter   Space b r the last window's (or wodu --last)",
     ),
     (
         "",

@@ -107,8 +107,8 @@ pub struct App {
     persist: bool,
     /// The tabs open when the first of those closed in a row was closed.
     closing: Option<Tabs>,
-    /// The tabs of last time, where nothing is kept on disk.
-    last_tabs: Tabs,
+    /// The windows that ended last, where nothing is kept on disk.
+    windows: Vec<Tabs>,
     /// Open documents where they were left.
     restore: bool,
     default_review: crate::document::view::ViewMode,
@@ -202,7 +202,7 @@ impl App {
             opener: Opener::default(),
             persist: true,
             closing: None,
-            last_tabs: Tabs::default(),
+            windows: Vec::new(),
             restore: cli.restore_position || config.display.restore_position(),
             default_review: review,
             scrolloff,
@@ -1038,17 +1038,14 @@ struct Kept {
 
 impl Kept {
     fn save(self) {
-        if self.places.is_empty() && self.tabs.files.len() < 2 {
+        if self.places.is_empty() && self.tabs.files.is_empty() {
             return;
         }
         let mut manager = StateManager::load().unwrap_or_default();
         for (path, state) in self.places {
             manager.set_state(&path, state);
         }
-        // One document is soon found again: the tabs before it are not lost.
-        if self.tabs.files.len() > 1 {
-            manager.last_tabs = self.tabs;
-        }
+        manager.window_ended(self.tabs);
         let _ = manager.save();
     }
 }
