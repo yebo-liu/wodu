@@ -1,6 +1,7 @@
 //! Mermaid diagrams as pictures, for terminals that show them. They are drawn
 //! by `merman-cli` where it is installed, and kept for the next time.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
@@ -10,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::tint;
 use crate::theme::Background;
 
 /// The longest one may take.
@@ -28,18 +30,44 @@ pub enum Paper {
     Page(Background),
 }
 
+/// How a diagram is asked for.
+struct Look<'a> {
+    source: Cow<'a, str>,
+    /// Of the tool's own.
+    theme: &'static str,
+    appearance: &'static str,
+    background: &'static str,
+}
+
 impl Paper {
-    /// The colours and the background to ask for. On a dark page the words
-    /// are light, which cannot be read on a fill that the author chose for
-    /// dark ones: such a diagram keeps its white sheet, as does one with a
-    /// theme of its own.
-    fn look(self, source: &str) -> (&'static str, &'static str) {
+    /// On the page of the terminal, a diagram has calm colours that suit it.
+    /// One with a theme of its own, or colours that cannot be made to suit
+    /// the page, is as its author made it, on a white sheet.
+    fn look(self, source: &str) -> Look<'_> {
         const OWN_THEME: [&str; 4] = ["theme:", "'theme'", "\"theme\"", "themeVariables"];
-        match self {
-            _ if OWN_THEME.iter().any(|t| source.contains(t)) => ("default", "white"),
-            Paper::Page(Background::Light) => ("default", "transparent"),
-            Paper::Page(Background::Dark) if !source.contains("fill:") => ("dark", "transparent"),
-            _ => ("default", "white"),
+        let as_made = Look {
+            source: source.into(),
+            theme: "default",
+            appearance: "light",
+            background: "white",
+        };
+        let Paper::Page(page) = self else {
+            return as_made;
+        };
+        if OWN_THEME.iter().any(|t| source.contains(t)) {
+            return as_made;
+        }
+        let Some(source) = tint::softened(source, page) else {
+            return as_made;
+        };
+        Look {
+            source: source.into(),
+            theme: match page {
+                Background::Light => "paper",
+                Background::Dark => "studio",
+            },
+            appearance: page.name(),
+            background: "transparent",
         }
     }
 }
@@ -98,11 +126,12 @@ fn tool() -> Option<PathBuf> {
 }
 
 fn picture(source: &str, paper: Paper, tool: &Path, dir: &Path) -> Option<PathBuf> {
-    let (theme, background) = paper.look(source);
+    let look = paper.look(source);
     let mut hasher = DefaultHasher::new();
     // Another version of the tool may draw it better.
     let made = tool.metadata().and_then(|m| m.modified()).ok();
-    (source, SCALE, theme, background, made).hash(&mut hasher);
+    (&look.source, look.theme, look.appearance, look.background).hash(&mut hasher);
+    (SCALE, made).hash(&mut hasher);
     let id = hasher.finish();
     if FAILED.lock().is_ok_and(|f| f.contains(&id)) {
         return None;
@@ -117,8 +146,9 @@ fn picture(source: &str, paper: Paper, tool: &Path, dir: &Path) -> Option<PathBu
     let beside = dir.join(format!("{name}.{}.part", std::process::id()));
     let child = Command::new(tool)
         .args(["render", "-", "--format", "png"])
-        .args(["--theme", theme, "--theme-precedence", "source"])
-        .args(["--background", background])
+        .args(["--theme", look.theme, "--theme-precedence", "source"])
+        .args(["--appearance", look.appearance])
+        .args(["--background", look.background])
         .args(["--scale", &SCALE.to_string(), "--output"])
         .arg(&beside)
         .stdin(Stdio::piped())
@@ -126,7 +156,7 @@ fn picture(source: &str, paper: Paper, tool: &Path, dir: &Path) -> Option<PathBu
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let drawn = finished(child, source) && std::fs::rename(&beside, &file).is_ok();
+    let drawn = finished(child, &look.source) && std::fs::rename(&beside, &file).is_ok();
     if !drawn {
         let _ = std::fs::remove_file(&beside);
         if let Ok(mut failed) = FAILED.lock() {
@@ -213,15 +243,15 @@ mod tests {
     }
 
     #[test]
-    fn words_are_not_light_on_a_fill_of_the_author() {
+    fn a_diagram_suits_the_page_or_has_a_sheet() {
         let dark = Paper::Page(Background::Dark);
-        assert_eq!(dark.look("graph TD").0, "dark");
-        assert_eq!(
-            dark.look("graph TD\n style A fill:#fff"),
-            Paper::White.look("")
-        );
-        let light = Paper::Page(Background::Light);
-        assert_eq!(light.look("style A fill:#fff").1, "transparent");
-        assert_eq!(light.look("%%{init: {'theme': 'dark'}}%%").1, "white");
+        assert_eq!(dark.look("graph TD").appearance, "dark");
+        assert_ne!(dark.look("style A fill:#fff").source, "style A fill:#fff");
+        for own in ["style A fill:pink", "%%{init: {'theme': 'forest'}}%%"] {
+            let look = dark.look(own);
+            assert_eq!((look.background, &*look.source), ("white", own));
+        }
+        let white = Paper::White.look("style A fill:#f9f");
+        assert_eq!(white.source, "style A fill:#f9f");
     }
 }

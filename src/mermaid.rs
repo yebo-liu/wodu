@@ -3,6 +3,7 @@
 //! long, that it cannot read, or that loses words is shown as code.
 
 pub mod picture;
+mod tint;
 
 use std::collections::HashMap;
 use std::sync::mpsc::channel;

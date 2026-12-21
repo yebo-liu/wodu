@@ -150,7 +150,7 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 | `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
-| ```` ```mermaid ```` | The diagram: a picture where the terminal shows pictures and [merman-cli](https://github.com/Latias94/merman) is installed (`Enter` opens it full size), else drawn with lines and letters. Copying it gives its code, and `Space u m` shows the code |
+| ```` ```mermaid ```` | The diagram: a picture where the terminal shows pictures and [merman-cli](https://github.com/Latias94/merman) is installed (in colours that suit the page; `Enter` opens it full size in its author's), else drawn with lines and letters. Copying it gives its code, and `Space u m` shows the code |
 | `$x^2$`, `$$…$$` | Maths, drawn as Word's equations are: `\alpha^2` as α², fractions and matrices on lines of their own |
 
 Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines.
