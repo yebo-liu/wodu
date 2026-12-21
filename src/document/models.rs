@@ -415,9 +415,38 @@ pub struct TableCell {
     pub marks: Vec<CellMark>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<CellPicture>,
+    /// How many more columns it covers; an empty cell stands in each.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub across: usize,
+    /// It is joined to the cell above it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_above: bool,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl TableData {
+    /// Whether the first of `rows` is a second row of headers: names under
+    /// headers that cover several columns each.
+    pub fn has_second_header(&self) -> bool {
+        let Some(first) = self.rows.first().filter(|_| self.rows.len() > 1) else {
+            return false;
+        };
+        let number = |c: &TableCell| {
+            let mut chars = c.content.chars();
+            chars.any(|c| c.is_ascii_digit())
+                && c.content
+                    .starts_with(|c: char| "+-−–.<>~≈$".contains(c) || c.is_ascii_digit())
+        };
+        let named = first.iter().filter(|c| !c.content.is_empty()).count();
+        self.metadata.has_headers
+            && self.headers.iter().any(|c| c.across > 0)
+            && named * 2 > first.len()
+            && !first.iter().any(number)
+    }
+
     /// The pictures in the cells, row by row.
     pub fn pictures(&self) -> impl Iterator<Item = &CellPicture> {
         let rows = std::iter::once(&self.headers).chain(&self.rows);

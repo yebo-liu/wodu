@@ -359,6 +359,8 @@ fn create_table_document() -> Document {
                 data_type: CellDataType::Text,
                 marks: Vec::new(),
                 pictures: Vec::new(),
+                across: 0,
+                joins_above: false,
             },
             TableCell {
                 content: "Age".to_string(),
@@ -367,6 +369,8 @@ fn create_table_document() -> Document {
                 data_type: CellDataType::Number,
                 marks: Vec::new(),
                 pictures: Vec::new(),
+                across: 0,
+                joins_above: false,
             },
         ],
         rows: vec![vec![
@@ -377,6 +381,8 @@ fn create_table_document() -> Document {
                 data_type: CellDataType::Text,
                 marks: Vec::new(),
                 pictures: Vec::new(),
+                across: 0,
+                joins_above: false,
             },
             TableCell {
                 content: "30".to_string(),
@@ -385,6 +391,8 @@ fn create_table_document() -> Document {
                 data_type: CellDataType::Number,
                 marks: Vec::new(),
                 pictures: Vec::new(),
+                across: 0,
+                joins_above: false,
             },
         ]],
         metadata: TableMetadata {

@@ -70,6 +70,8 @@ fn cell(text: &str) -> TableCell {
         data_type: CellDataType::Text,
         marks: Vec::new(),
         pictures: Vec::new(),
+        across: 0,
+        joins_above: false,
     }
 }
 

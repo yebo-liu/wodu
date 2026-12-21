@@ -9,6 +9,11 @@ use super::*;
 const NARROW: usize = 8;
 /// Between two columns.
 const GAP: &str = " │ ";
+/// A table with at least so many columns, none wider than `SHORT`, shows a
+/// row that does not fit as several lines of columns, so far apart.
+const MANY: usize = 6;
+const SHORT: usize = 24;
+const APART: usize = 2;
 
 /// Widths for columns whose longest lines are `natural` wide, in `room`
 /// columns without the gaps. All of them when they fit; else the short ones
@@ -62,6 +67,9 @@ struct Cell {
     runs: Vec<FormattedRun>,
     alignment: TextAlignment,
     pictures: Vec<Picture>,
+    /// More columns it covers (see `TableCell::across`).
+    across: usize,
+    joins_above: bool,
 }
 
 impl Cell {
@@ -138,6 +146,8 @@ impl Builder<'_> {
             .map(|c| {
                 all()
                     .filter_map(|row| row.get(c))
+                    // One over several columns has room in all of them.
+                    .filter(|cell| cell.across == 0)
                     .map(|cell| {
                         let pictures = cell.pictures.iter().map(|p| match of_pictures {
                             true => full,
@@ -161,7 +171,7 @@ impl Builder<'_> {
                 self.pictures_in_columns(index, table, &widths, first_block)
             }
             Some(widths) => self.columns(index, table, header, &widths, first_block),
-            None => self.stacked(index, table, header, first_block),
+            None => self.stacked(index, table, header, &natural, first_block),
         }
         self.blank();
     }
@@ -192,6 +202,8 @@ impl Builder<'_> {
                 runs,
                 alignment: cell.alignment,
                 pictures: pictures.collect(),
+                across: cell.across.min(cells.len() - 1 - c),
+                joins_above: cell.joins_above,
             });
             at += shown.chars().count();
             text.push_str(&shown);
@@ -262,14 +274,16 @@ impl Builder<'_> {
         mut first_block: bool,
     ) {
         let mut nth = 0;
+        let second = usize::from(header.is_some() && table.has_second_header());
         if let Some(header) = header {
-            let row = self.row(header, &mut nth, false);
-            self.row_in_columns(index, &row, widths, (GAP, true), first_block);
-            first_block = false;
+            for cells in std::iter::once(header).chain(&table.rows[..second]) {
+                let row = self.row(cells, &mut nth, false);
+                self.row_in_columns(index, &row, widths, (GAP, true), first_block);
+                first_block = false;
+            }
             self.rule(widths, Style::default());
         }
-        let rows: Vec<Row> = table
-            .rows
+        let rows: Vec<Row> = table.rows[second..]
             .iter()
             .map(|r| self.row(r, &mut nth, false))
             .collect();
@@ -326,6 +340,17 @@ impl Builder<'_> {
     ) {
         let block = self.begin_block(index, BlockKind::TableRow, row.text.clone(), para_start);
         self.out.blocks[block].equation = row.equation;
+        // A cell over several columns has their widths and what is between;
+        // the empty ones it covers are not drawn.
+        let mut own = vec![0; widths.len()];
+        let mut covered = vec![false; widths.len()];
+        for c in 0..widths.len() {
+            let across = row.cells.get(c).map_or(0, |cell| cell.across);
+            if !covered[c] {
+                own[c] = widths[c..=c + across].iter().sum::<usize>() + across * gap.width();
+                covered[c + 1..=c + across].fill(true);
+            }
+        }
         let cells: Vec<_> = row
             .cells
             .iter()
@@ -338,7 +363,7 @@ impl Builder<'_> {
                         g.style = self.header_style(g.style);
                     }
                 }
-                let mut lines = wrap(&gs, widths[c].max(1));
+                let mut lines = wrap(&gs, own[c].max(1));
                 if !cell.pictures.is_empty() && !cell.has_text() {
                     lines.clear();
                 }
@@ -374,7 +399,8 @@ impl Builder<'_> {
         for r in 0..height {
             let mut lb = self.line();
             let mut x = 0;
-            for (c, w) in widths.iter().enumerate() {
+            for (c, w) in own.iter().enumerate().filter(|(c, _)| !covered[*c]) {
+                let next = c + 1 + row.cells.get(c).map_or(0, |cell| cell.across);
                 if let Some((gs, lines, alignment)) = cells.get(c) {
                     if named.contains(&(c, r)) {
                         lb.push(PICTURE, dim, None);
@@ -401,7 +427,7 @@ impl Builder<'_> {
                 }
                 x += w;
                 lb.pad_to(x as u16, Style::default());
-                if c + 1 < widths.len() {
+                if next < widths.len() {
                     lb.push(gap, dim, None);
                     x += gap.width();
                 }
@@ -423,15 +449,19 @@ impl Builder<'_> {
         }
     }
 
-    /// Each row as `Header: value` lines, with a rule between rows.
+    /// Each row by itself, with a rule between rows: as `Header: value`
+    /// lines, or, when there are many short cells, as headers over values.
     fn stacked(
         &mut self,
         index: usize,
         table: &TableData,
         header: Option<&Vec<TableCell>>,
+        natural: &[usize],
         mut first_block: bool,
     ) {
         let mut names: Vec<String> = Vec::new();
+        // The headers over several columns: the first, how many, the name.
+        let mut groups: Vec<(usize, usize, String)> = Vec::new();
         let mut rows: Vec<&Vec<TableCell>> = table.rows.iter().collect();
         let mut nth = 0;
         let of_pictures = table.is_of_pictures();
@@ -439,22 +469,58 @@ impl Builder<'_> {
             if rows.is_empty() || of_pictures {
                 rows.insert(0, header);
             } else {
-                names = header
-                    .iter()
-                    .map(|c| text_of(&self.read(&c.runs())))
-                    .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .collect();
-                // The header's own block stays, so that blocks have the same
+                let name = |c: &TableCell| {
+                    let name = text_of(&self.read(&c.runs()));
+                    name.split_whitespace().collect::<Vec<_>>().join(" ")
+                };
+                names = header.iter().map(name).collect();
+                for (c, cell) in header.iter().enumerate().filter(|(_, c)| c.across > 0) {
+                    let name = std::mem::take(&mut names[c]);
+                    groups.push((c, 1 + cell.across.min(header.len() - 1 - c), name));
+                }
+                let mut headers = vec![header];
+                if table.has_second_header() {
+                    let second = rows.remove(0);
+                    names.resize(names.len().max(second.len()), String::new());
+                    for (c, cell) in second.iter().enumerate() {
+                        let below = name(cell);
+                        if !below.is_empty() && !names[c].is_empty() {
+                            names[c].push(' ');
+                        }
+                        names[c].push_str(&below);
+                    }
+                    headers.push(second);
+                }
+                // The headers' own blocks stay, so that blocks have the same
                 // numbers at every width.
-                let row = self.row(header, &mut nth, false);
-                let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
-                self.out.blocks[block].equation = row.equation;
-                first_block = false;
-                self.end_block(block);
+                for header in headers {
+                    let row = self.row(header, &mut nth, false);
+                    let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
+                    self.out.blocks[block].equation = row.equation;
+                    first_block = false;
+                    self.end_block(block);
+                }
             }
         }
         let width = self.width as usize;
         let dim = self.style(Color::DarkGray);
+        let short = natural.iter().all(|w| *w <= SHORT && *w * 3 <= width)
+            && natural.len() >= MANY
+            && !names.is_empty()
+            && table.pictures().next().is_none();
+        if !short {
+            // Each value says all of its name.
+            for (from, count, group) in &groups {
+                for name in names.iter_mut().skip(*from).take(*count) {
+                    *name = match name.is_empty() {
+                        true => group.clone(),
+                        false => format!("{group}, {name}"),
+                    };
+                }
+            }
+        }
+        // The last value of each column, for the cells joined to it.
+        let mut last = vec![String::new(); natural.len()];
         for (n, cells) in rows.into_iter().enumerate() {
             if n > 0 && !of_pictures {
                 let mut lb = self.line();
@@ -462,11 +528,36 @@ impl Builder<'_> {
                 self.push(lb, LineKind::Rule, None);
             }
             let row = self.row(cells, &mut nth, of_pictures);
-            let block = self.begin_block(index, BlockKind::TableRow, row.text, first_block);
+            let text = row.text.clone();
+            let block = self.begin_block(index, BlockKind::TableRow, text, first_block);
             self.out.blocks[block].equation = row.equation;
             first_block = false;
             for (c, cell) in row.cells.iter().enumerate() {
+                if !cell.joins_above {
+                    last[c] = text_of(&cell.runs).trim().to_string();
+                }
+            }
+            if short {
+                self.short_cells(block, &row, (&names, &groups), natural, &last);
+                self.end_block(block);
+                continue;
+            }
+            for (c, cell) in row.cells.iter().enumerate() {
                 self.stacked_pictures(index, block, cell, false);
+                if cell.joins_above && !cell.has_text() && !last[c].is_empty() {
+                    let name = names.get(c).filter(|n| !n.is_empty());
+                    let name = name.map_or(format!("{}: ", c + 1), |n| format!("{n}: "));
+                    let mut gs = plain_graphemes(&name, self.header_style(Style::default()));
+                    gs.extend(plain_graphemes(&last[c], dim));
+                    for line in wrap(&gs, width) {
+                        let mut lb = self.line();
+                        for i in line {
+                            lb.push(gs[i].s, gs[i].style, None);
+                        }
+                        self.push(lb, LineKind::Text, Some(block));
+                    }
+                    continue;
+                }
                 if !cell.has_text() {
                     self.stacked_pictures(index, block, cell, true);
                     continue;
@@ -505,6 +596,95 @@ impl Builder<'_> {
     }
 
     /// The pictures of `cell` above or below its text, on lines of their own.
+    /// A row whose cells are short: as many as fit beside each other, each
+    /// under its header, and what a header over several columns covers beside
+    /// its name.
+    fn short_cells(
+        &mut self,
+        block: usize,
+        row: &Row,
+        (names, groups): (&[String], &[(usize, usize, String)]),
+        natural: &[usize],
+        last: &[String],
+    ) {
+        let width = self.width as usize;
+        let head = self.header_style(Style::default());
+        let dim = self.style(Color::DarkGray);
+        let widest = natural.iter().copied().max().unwrap_or(0);
+        let label = groups.iter().map(|g| g.2.width()).max().unwrap_or(0);
+        // The names of groups stand before their columns, or over them.
+        let beside = label > 0 && label <= width / 4 && label + APART + widest <= width;
+        let indent = match (label, beside) {
+            (0, _) => 0,
+            (_, true) => label + APART,
+            (_, false) => APART,
+        };
+        let mut from = 0;
+        while from < natural.len() {
+            let group = groups.iter().find(|g| g.0 == from);
+            let to = match group {
+                Some((_, count, _)) => from + count,
+                None => {
+                    let next = groups.iter().map(|g| g.0).filter(|g| *g > from).min();
+                    next.unwrap_or(natural.len())
+                }
+            };
+            let mut name = group.map_or("", |g| g.2.as_str());
+            let indent = if beside || group.is_some() { indent } else { 0 };
+            if !beside && !name.is_empty() {
+                for line in wrap(&plain_graphemes(name, head), width) {
+                    let text: Vec<&str> = name.graphemes(true).collect();
+                    let mut lb = self.line();
+                    for i in line {
+                        lb.push(text[i], head, None);
+                    }
+                    self.push(lb, LineKind::Text, Some(block));
+                }
+                name = "";
+            }
+            while from < to {
+                let mut end = from;
+                let mut x = indent;
+                while end < to && (end == from || x + natural[end] <= width) {
+                    x += natural[end] + APART;
+                    end += 1;
+                }
+                let mut lb = self.line();
+                lb.push(name, head, None);
+                name = "";
+                let mut x = indent;
+                let columns = natural.iter().enumerate().take(end).skip(from);
+                for (c, natural) in columns {
+                    lb.pad_to(x as u16, Style::default());
+                    lb.push(names.get(c).map_or("", String::as_str), dim, None);
+                    x += natural + APART;
+                }
+                self.push(lb, LineKind::Text, Some(block));
+                let mut lb = self.line();
+                let mut x = indent;
+                let columns = natural.iter().enumerate().take(end).skip(from);
+                for (c, natural) in columns {
+                    lb.pad_to(x as u16, Style::default());
+                    x += natural + APART;
+                    let Some(cell) = row.cells.get(c) else {
+                        continue;
+                    };
+                    if cell.joins_above && !cell.has_text() {
+                        lb.push(&last[c], dim, None);
+                    }
+                    for g in graphemes(&cell.runs, self.color, self.opts.background) {
+                        lb.push_grapheme(g.s, g.style, Some(g.ch + cell.at));
+                    }
+                }
+                self.push(lb, LineKind::Text, Some(block));
+                from = end;
+            }
+        }
+        for cell in &row.cells {
+            self.anchors_from(block, cell.at, &cell.runs);
+        }
+    }
+
     fn stacked_pictures(&mut self, index: usize, block: usize, cell: &Cell, below: bool) {
         for p in cell.pictures.iter().filter(|p| p.below_text == below) {
             let shown = self.shown(index, p, self.width as usize);
@@ -704,6 +884,74 @@ mod tests {
         let wide = DocLayout::build(&d, 200, &opts());
         let texts = |l: &DocLayout| l.blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>();
         assert_eq!(texts(&l), texts(&wide));
+    }
+
+    /// Two methods over three columns each, beside the sample's name.
+    fn grouped() -> DocumentElement {
+        let mut t = table(&[
+            &["", "Standard Euler", "", "", "Iterative Euler", "", ""],
+            &[
+                "Sample", "X (µm)", "Y (µm)", "D (°)", "X (µm)", "Y (µm)", "D (°)",
+            ],
+            &["1", "1227.6", "206.8", "258.1", "1331.0", "194.1", "181.8"],
+            &["", "1073.6", "492.8", "253.8", "989.6", "607.5", "275.2"],
+        ]);
+        if let DocumentElement::Table { table } = &mut t {
+            table.headers[1].across = 2;
+            table.headers[4].across = 2;
+            table.rows[2][0].joins_above = true;
+        }
+        t
+    }
+
+    #[test]
+    fn a_header_over_several_columns_covers_them() {
+        let l = DocLayout::build(&doc(vec![grouped()]), 100, &opts());
+        let text = shown(&l);
+        assert_eq!(
+            text[..4],
+            [
+                "       │ Standard Euler          │ Iterative Euler",
+                "Sample │ X (µm) │ Y (µm) │ D (°) │ X (µm) │ Y (µm) │ D (°)",
+                "───────┼────────┼────────┼───────┼────────┼────────┼──────",
+                "1      │ 1227.6 │ 206.8  │ 258.1 │ 1331.0 │ 194.1  │ 181.8",
+            ]
+        );
+    }
+
+    #[test]
+    fn many_short_cells_stand_under_their_headers() {
+        let l = DocLayout::build(&doc(vec![grouped()]), 46, &opts());
+        let text = shown(&l);
+        assert_eq!(
+            text[..13],
+            [
+                "Sample",
+                "1",
+                "Standard Euler",
+                "  X (µm)  Y (µm)  D (°)",
+                "  1227.6  206.8   258.1",
+                "Iterative Euler",
+                "  X (µm)  Y (µm)  D (°)",
+                "  1331.0  194.1   181.8",
+                &"─".repeat(46),
+                "Sample",
+                "1",
+                "Standard Euler",
+                "  X (µm)  Y (µm)  D (°)",
+            ]
+        );
+        // Too few or too wide for that: every value with its whole name.
+        let l = DocLayout::build(&doc(vec![grouped()]), 16, &opts());
+        let text = shown(&l).join(" ");
+        assert!(text.contains("Standard Euler, X (µm):"), "{text}");
+        // The blocks are the same, and nothing is lost.
+        let texts = |w| {
+            let l = DocLayout::build(&doc(vec![grouped()]), w, &opts());
+            l.blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(16), texts(100));
+        assert_eq!(texts(46), texts(100));
     }
 
     #[test]

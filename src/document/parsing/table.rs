@@ -61,6 +61,10 @@ pub(crate) fn extract_table_data(
                         // A cell has no room for an equation of its own.
                         runs.extend(walked.display_math.into_iter().map(|m| FormattedRun {
                             text: format!(" ${}$", m.latex),
+                            formatting: TextFormatting {
+                                math: true,
+                                ..TextFormatting::default()
+                            },
                             ..FormattedRun::default()
                         }));
                         let mut para_text = String::new();
@@ -109,13 +113,26 @@ pub(crate) fn extract_table_data(
             let mut table_cell = TableCell::new(content).with_formatting(cell_formatting);
             table_cell.mark(&cell_runs);
             table_cell.pictures = pictures;
+            (table_cell.across, table_cell.joins_above) = joined(cell);
+            let covered = table_cell.across;
             row_cells.push(table_cell);
+            row_cells.extend((0..covered).map(|_| TableCell::new(String::new())));
         }
 
         if !row_cells.is_empty() {
             let raw_text: Vec<String> = row_cells.iter().map(|c| c.content.clone()).collect();
 
-            if is_first_row && appears_to_be_header(&raw_text) {
+            // Without what stands in the columns that wide cells cover.
+            let mut covered = 0;
+            let mut own = raw_text.clone();
+            let mut cells = row_cells.iter();
+            own.retain(|_| {
+                let across = cells.next().map_or(0, |c| c.across);
+                let kept = covered == 0;
+                covered = if kept { across } else { covered - 1 };
+                kept
+            });
+            if is_first_row && appears_to_be_header(&own) {
                 _raw_headers = raw_text;
                 header_cells = row_cells;
                 is_first_row = false;
@@ -141,6 +158,22 @@ pub(crate) fn extract_table_data(
     } else {
         None
     }
+}
+
+/// How many more columns `cell` covers, and whether it is joined to the one
+/// above it. docx-rs keeps both to itself, but writes them out.
+fn joined(cell: &docx_rs::TableCell) -> (usize, bool) {
+    /// Word has no more columns than this.
+    const COLUMNS: u64 = 63;
+    if !cell.has_numbering && cell.property == docx_rs::TableCellProperty::new() {
+        return (0, false);
+    }
+    let Ok(property) = serde_json::to_value(&cell.property) else {
+        return (0, false);
+    };
+    let span = property["gridSpan"].as_u64().unwrap_or(1);
+    let across = span.clamp(1, COLUMNS) - 1;
+    (across as usize, property["verticalMerge"] == "continue")
 }
 
 /// Detect if a row appears to be a header based on heuristics
@@ -250,6 +283,8 @@ impl TableCell {
             data_type,
             marks: Vec::new(),
             pictures: Vec::new(),
+            across: 0,
+            joins_above: false,
         }
     }
 
@@ -651,6 +686,43 @@ mod tests {
         let found: Vec<_> = table.pictures().map(|p| (p.width, p.below_text)).collect();
         assert_eq!(found, [(Some(96), false), (Some(96), true)]);
         assert_eq!(table.headers[0].content, "a, before");
+    }
+
+    #[test]
+    fn joined_cells_keep_the_columns_in_line() {
+        use docx_rs::VMergeType::{Continue, Restart};
+        let table = Table::new(vec![
+            TableRow::new(vec![
+                docx_cell("Method A").grid_span(2),
+                docx_cell("Method B"),
+            ]),
+            TableRow::new(vec![docx_cell("Site"), docx_cell("X"), docx_cell("X")]),
+            TableRow::new(vec![
+                docx_cell("1").vertical_merge(Restart),
+                docx_cell("2.5"),
+                docx_cell("3.5"),
+            ]),
+            TableRow::new(vec![
+                docx_cell("").vertical_merge(Continue),
+                docx_cell("4.5"),
+                docx_cell("5.5"),
+            ]),
+        ]);
+        let prepared = Prepared::default();
+        let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
+        let element = extract_table_data(&table, &mut walker, &None).unwrap();
+        let DocumentElement::Table { table } = element else {
+            panic!("not a table")
+        };
+        let headers: Vec<_> = table.headers.iter().map(|c| c.content.as_str()).collect();
+        assert_eq!(headers, ["Method A", "", "Method B"]);
+        assert_eq!(table.headers[0].across, 1);
+        assert!(table.has_second_header());
+        assert!(table.rows[2][0].joins_above && !table.rows[1][0].joins_above);
+        // Numbers under the header are the first of the values.
+        let mut values = table.clone();
+        values.rows.remove(0);
+        assert!(!values.has_second_header());
     }
 
     #[test]
