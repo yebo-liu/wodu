@@ -269,9 +269,8 @@ pub(crate) fn analyze_heading_structure(
             // Note: detect_heading_from_paragraph_style and extract_paragraph_text
             // will be in the heading/formatting modules, but we use them here
             // This creates a circular dependency that we'll resolve in later phases
-            if let Some(heading_level) = styles.level(para) {
-                let text = super::formatting::extract_paragraph_text(para);
-
+            let text = super::formatting::extract_paragraph_text(para);
+            if let Some(heading_level) = styles.level_of(para, &text) {
                 // Check if this heading has explicit numbering in the text
                 if extract_heading_number_from_text(&text).is_some() {
                     has_explicit_numbering = true;

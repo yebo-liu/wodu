@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Word tables whose cells span several columns or rows: headers stand over their own columns, on screen and in exports, and a second row of headers is shown as headers. Before, values could stand beside the wrong name.
+- Whole paragraphs and long captions that a Word document keeps in a heading style are shown as text, and stay out of the outline.
 - Equations that fill a table cell are drawn, not shown as LaTeX.
 - Chinese and Japanese text fills its lines, and no line starts with a comma or a closing bracket.
 

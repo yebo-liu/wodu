@@ -4,7 +4,9 @@
 //! including style-based detection, text-based heuristics, and
 //! numbering extraction.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use unicode_width::UnicodeWidthStr;
 
 use super::super::cleanup::is_likely_sentence;
 use super::super::models::*;
@@ -19,7 +21,14 @@ use super::numbering::{extract_heading_number_from_text, HeadingInfo};
 #[derive(Debug, Default, Clone)]
 pub(crate) struct HeadingStyles {
     levels: HashMap<String, Option<u8>>,
+    /// Styles that number their paragraphs, themselves or by the style they
+    /// are based on.
+    numbered: HashSet<String>,
 }
+
+/// Columns above which a sentence, or any text, is too long for a heading.
+const LONG_SENTENCE: usize = 100;
+const LONG_TEXT: usize = 250;
 
 impl HeadingStyles {
     pub(crate) fn new(styles: &docx_rs::Styles) -> Self {
@@ -33,7 +42,31 @@ impl HeadingStyles {
             .keys()
             .map(|id| (id.to_string(), style_level(&by_id, id, 0)))
             .collect();
-        Self { levels }
+        let numbered = by_id
+            .keys()
+            .filter(|id| style_numbers(&by_id, id, 0))
+            .map(|id| id.to_string())
+            .collect();
+        Self { levels, numbered }
+    }
+
+    /// The level of `para` if it is a heading and reads as one. Journal
+    /// templates and hurried authors leave whole paragraphs and captions in
+    /// a heading style; those are text. Numbered ones stay headings, as the
+    /// clauses of a contract are found by their numbers.
+    pub(crate) fn level_of(&self, para: &docx_rs::Paragraph, text: &str) -> Option<u8> {
+        let level = self.level(para)?;
+        let text = text.trim();
+        let width = text.width();
+        let sentence = text.ends_with(['.', '。', '!', '！', '?', '？']);
+        let prose = width > LONG_TEXT || (width > LONG_SENTENCE && sentence);
+        (!prose || self.is_numbered(para)).then_some(level)
+    }
+
+    fn is_numbered(&self, para: &docx_rs::Paragraph) -> bool {
+        let style = para.property.style.as_ref();
+        para.property.numbering_property.is_some()
+            || style.is_some_and(|s| self.numbered.contains(&s.val))
     }
 
     /// The heading level of `para`: its own outline level, else its style's.
@@ -79,9 +112,22 @@ fn style_level(by_id: &HashMap<&str, &docx_rs::Style>, id: &str, depth: usize) -
     if depth >= 10 {
         return None;
     }
+    style_level(by_id, &parent_of(style)?, depth + 1)
+}
+
+fn style_numbers(by_id: &HashMap<&str, &docx_rs::Style>, id: &str, depth: usize) -> bool {
+    by_id.get(id).is_some_and(|style| {
+        style.paragraph_property.numbering_property.is_some()
+            || (depth < 10
+                && parent_of(style).is_some_and(|id| style_numbers(by_id, &id, depth + 1)))
+    })
+}
+
+/// The id of the style that `style` is based on.
+fn parent_of(style: &docx_rs::Style) -> Option<String> {
     // `BasedOn` keeps its value private; it serializes as the style id.
     let parent = serde_json::to_value(style.based_on.as_ref()?).ok()?;
-    style_level(by_id, parent.as_str()?, depth + 1)
+    parent.as_str().map(str::to_string)
 }
 
 /// Detect heading with automatic or manual numbering. `text` is the
@@ -93,7 +139,7 @@ pub(crate) fn detect_heading_with_numbering(
     styles: &HeadingStyles,
 ) -> Option<HeadingInfo> {
     // First check if this is a heading style
-    let heading_level = styles.level(para)?;
+    let heading_level = styles.level_of(para, text)?;
 
     let text = text.trim().to_string();
 
@@ -220,7 +266,7 @@ pub(crate) fn determine_heading_level_from_text(text: &str) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use docx_rs::{Paragraph, Style, StyleType, Styles};
+    use docx_rs::{IndentLevel, NumberingId, Paragraph, Style, StyleType, Styles};
 
     fn styles() -> HeadingStyles {
         let styles = Styles::new()
@@ -259,6 +305,30 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn paragraphs_in_a_heading_style_are_text() {
+        let s = styles();
+        let level = |text: &str| s.level_of(&styled("Heading2"), text);
+        let sentence = "The first sample holds three sources that stand well apart, each with its own extent and strength.";
+        assert_eq!(level("4.1 Sample 1: Discrete sources"), Some(2));
+        assert_eq!(level("2.4 Horizontal sedimentary package."), Some(2));
+        assert_eq!(
+            level(&format!("{sentence} They are seen in Figure 9.")),
+            None
+        );
+        assert_eq!(
+            level(&"板块运动的驱动力主要来自俯冲板片的下拉作用。".repeat(3)),
+            None
+        );
+        // A long title has no full stop.
+        let title = "An evolving dynamic system ".repeat(7);
+        assert_eq!(level(&title), Some(2));
+        assert_eq!(level(&title.repeat(2)), None);
+        // The clauses of a contract keep their numbers.
+        let clause = styled("Heading2").numbering(NumberingId::new(1), IndentLevel::new(1));
+        assert_eq!(s.level_of(&clause, &sentence.repeat(3)), Some(2));
+    }
 
     #[test]
     fn test_heading_number_extraction() {
