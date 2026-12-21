@@ -1383,3 +1383,37 @@ fn the_tabs_of_last_time_open_again() {
     s.keys("qj");
     assert_eq!(s.app.closing, None);
 }
+
+#[test]
+fn the_command_list_runs_what_is_chosen() {
+    let mut s = Screen::with(vec![long("a"), sections()]);
+    s.keys(":outl\r");
+    assert!(s.app.cmdline.is_none());
+    assert!(s.app.tab.outline_bar.is_some());
+    s.keys("o:");
+    assert!(s.rows().iter().any(|r| r.contains("Outline")), "run lately");
+    s.keys("\x1b:headings\r");
+    assert!(s.app.picker.is_some());
+    s.keys("\x1b\x1b");
+    // One that needs more is put on the line.
+    s.keys(":by its path\r");
+    assert_eq!(s.app.cmdline.as_ref().unwrap().edit.text, "edit ");
+    // Keys that wait for another go on waiting.
+    s.keys("\x1b:set a mark\ra");
+    assert!(s.app.cmdline.is_none());
+    s.keys(":marks\r");
+    assert!(s.app.panel.is_some() || s.app.picker.is_some());
+}
+
+#[test]
+fn lines_typed_before_are_above_the_list() {
+    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+    let mut s = Screen::with(vec![long("a")]);
+    s.keys(":set nu\r:");
+    s.app.handle_event(Event::Key(down));
+    s.app.handle_event(Event::Key(up));
+    assert_eq!(s.app.cmdline.as_ref().unwrap().edit.text, "");
+    s.app.handle_event(Event::Key(up));
+    assert_eq!(s.app.cmdline.as_ref().unwrap().edit.text, "set nu");
+}

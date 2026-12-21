@@ -27,6 +27,7 @@ pub fn text(l: &DocLayout, a: TextPos, b: TextPos) -> String {
         }
         let drawn =
             (block.equation || block.kind == BlockKind::Code) && block.chars.contains(&'\n');
+        let drawn = drawn || block.kind == BlockKind::Figure;
         match &block.source {
             // Part of a drawing is of no use.
             Some(source) if drawn || (start == 0 && end + 1 == block.len) => out.push_str(source),

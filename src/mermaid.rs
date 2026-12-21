@@ -1,6 +1,8 @@
 //! Mermaid diagrams drawn with lines and letters. The drawing is done by
 //! `mermaid-text`; here it is kept from doing harm: a diagram that takes too
-//! long, or that it cannot read, is shown as code.
+//! long, that it cannot read, or that loses words is shown as code.
+
+pub mod picture;
 
 use std::collections::HashMap;
 use std::sync::mpsc::channel;
@@ -21,6 +23,8 @@ const KEPT: usize = 256;
 pub enum Why {
     /// The window is narrower than the drawing.
     Wide,
+    /// Words on its arrows would be missing.
+    Loses,
     /// It is not a diagram that can be drawn.
     Unknown,
 }
@@ -97,6 +101,9 @@ fn at_most(source: &str, width: usize) -> Drawing {
     }
     let blank = rows.iter().take_while(|r| r.is_empty()).count();
     rows.drain(..blank);
+    if loses_words(source, &rows) {
+        return Err(Why::Loses);
+    }
     if has_long_arrows(source) {
         shorten(&mut rows);
     }
@@ -117,6 +124,43 @@ fn has_long_arrows(source: &str) -> bool {
             .expect("a valid pattern")
     });
     BOXES.is_match(source)
+}
+
+/// Whether words on the arrows of a flowchart are not in its drawing: there
+/// is no room for them in a narrow subgraph.
+fn loses_words(source: &str, rows: &[String]) -> bool {
+    static FLOWCHART: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?mi)^\s*(flowchart|graph)\b").expect("a valid pattern"));
+    static ON_ARROWS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\|([^|\n]+)\||(?:--|==|-\.)[ \t]+([^|>\n]*?[^|>\n \t])[ \t]+(?:--|==|\.-)")
+            .expect("a valid pattern")
+    });
+    if !FLOWCHART.is_match(source) {
+        return false;
+    }
+    let mut wanted: HashMap<String, usize> = HashMap::new();
+    for on_arrow in ON_ARROWS.captures_iter(source) {
+        let text = on_arrow.get(1).or(on_arrow.get(2));
+        let text = text
+            .map_or("", |m| m.as_str())
+            .replace("<br/>", " ")
+            .replace("<br>", " ");
+        for word in words(&text).filter(|w| w.chars().count() > 1) {
+            *wanted.entry(word.to_string()).or_default() += 1;
+        }
+    }
+    let drawn = rows.join("\n");
+    for word in words(&drawn) {
+        if let Some(n) = wanted.get_mut(word) {
+            *n = n.saturating_sub(1);
+        }
+    }
+    wanted.values().any(|&n| n > 0)
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
 }
 
 /// Leave one of the rows, alike and following each other, where lines only
@@ -189,6 +233,14 @@ mod tests {
         // The rows of a chart stay as they are.
         assert!(!has_long_arrows("xychart-beta\n  line [1, 2]"));
         assert!(has_long_arrows("%% note\nstateDiagram-v2\n  a --> b"));
+    }
+
+    #[test]
+    fn words_on_arrows_are_not_lost() {
+        let source = "flowchart TD\n  subgraph S\n  A[x1] -- in house --> B[x2]\n  end";
+        assert_eq!(*draw(source, 80), Err(Why::Loses));
+        let free = "flowchart TD\n  A[x1] -- in house --> B[x2]\n  B -.->|not<br/>here| C";
+        assert!(text(free, 80).contains("in house"));
     }
 
     #[test]

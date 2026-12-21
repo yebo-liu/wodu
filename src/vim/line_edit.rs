@@ -62,6 +62,11 @@ impl LineEdit {
         }
     }
 
+    /// Whether the line is one of the history.
+    pub fn is_browsing(&self) -> bool {
+        self.hist.is_some()
+    }
+
     /// Up (older) or Down (newer) in `history`; past the newest entry the line is empty.
     fn browse(&mut self, code: KeyCode, history: &[String]) -> Edit {
         if history.is_empty() {

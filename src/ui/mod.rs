@@ -14,6 +14,7 @@ mod listbox;
 mod noninteractive;
 mod open;
 mod outline;
+mod palette;
 mod picker;
 mod review;
 mod tab;
@@ -165,6 +166,8 @@ pub struct App {
     /// The `:` line being typed.
     cmdline: Option<CmdLine>,
     cmd_history: Vec<String>,
+    /// Commands chosen from the list above it, the last one first.
+    recent_commands: Vec<String>,
     /// A list shown until the next key (`:marks`, `:set`).
     panel: Option<Panel>,
     which_key: bool,
@@ -235,6 +238,7 @@ impl App {
             text_area: Rect::default(),
             cmdline: None,
             cmd_history: Vec::new(),
+            recent_commands: Vec::new(),
             panel: None,
             which_key: config.display.which_key(),
             which_key_delay: Duration::from_millis(config.display.which_key_delay()),
@@ -538,38 +542,44 @@ impl App {
         } else if self.vim {
             match self.custom.get(&binding(key)).copied() {
                 Some(action) if self.parser.is_idle() => self.run_action(action),
-                _ => match self.parser.feed(key, self.key_mode()) {
-                    Feed::Pending(keys) => {
-                        self.pending = keys;
-                        return false;
-                    }
-                    Feed::Command(cmd) => {
-                        self.pending.clear();
-                        let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
-                        // At the end of this document's jumps, or in one with
-                        // no text to jump in: on to the next document.
-                        let ended =
-                            matches!(outcome, Outcome::Message(_)) || self.tab.layout.is_empty();
-                        let back = match cmd {
-                            Command::JumpOlder { .. } if ended => Some(true),
-                            Command::JumpNewer { .. } if ended => Some(false),
-                            _ => None,
-                        };
-                        match back {
-                            Some(back) if self.step_visited(back) => Outcome::None,
-                            _ => outcome,
-                        }
-                    }
-                    Feed::Ignored => {
-                        self.pending.clear();
-                        Outcome::None
-                    }
-                },
+                _ => return self.vim_key(key),
             }
         } else {
             match self.keymap.get_action(&binding(key)) {
                 Some(action) => self.run_action(action),
                 None => Outcome::None,
+            }
+        };
+        self.handle_outcome(outcome)
+    }
+
+    /// A key of the vim preset, whatever the user has bound it to; true
+    /// means quit.
+    pub(super) fn vim_key(&mut self, key: KeyEvent) -> bool {
+        let outcome = match self.parser.feed(key, self.key_mode()) {
+            Feed::Pending(keys) => {
+                self.pending = keys;
+                return false;
+            }
+            Feed::Command(cmd) => {
+                self.pending.clear();
+                let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
+                // At the end of this document's jumps, or in one with no text
+                // to jump in: on to the next document.
+                let ended = matches!(outcome, Outcome::Message(_)) || self.tab.layout.is_empty();
+                let back = match cmd {
+                    Command::JumpOlder { .. } if ended => Some(true),
+                    Command::JumpNewer { .. } if ended => Some(false),
+                    _ => None,
+                };
+                match back {
+                    Some(back) if self.step_visited(back) => Outcome::None,
+                    _ => outcome,
+                }
+            }
+            Feed::Ignored => {
+                self.pending.clear();
+                Outcome::None
             }
         };
         self.handle_outcome(outcome)
@@ -653,7 +663,7 @@ impl App {
                     Err(e) => e,
                 });
             }
-            Outcome::CommandLine => self.cmdline = Some(CmdLine::default()),
+            Outcome::CommandLine => self.open_cmdline(""),
             Outcome::App(cmd) => self.app_command(cmd),
             Outcome::Animate { from_top } => {
                 if self.smooth_scroll {

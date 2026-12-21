@@ -78,24 +78,8 @@ impl PickItem {
         if start > 0 {
             spans.push(Span::styled("…", Style::default().fg(Color::DarkGray)));
         }
-        let strong = Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD);
-        let mut run = String::new();
-        let mut run_hit = false;
-        for (j, &c) in chars.iter().enumerate().skip(start).take(width + 1) {
-            let h = hit.get(j).copied().unwrap_or(false);
-            if h != run_hit && !run.is_empty() {
-                let style = if run_hit { strong } else { Style::default() };
-                spans.push(Span::styled(std::mem::take(&mut run), style));
-            }
-            run_hit = h;
-            run.push(c);
-        }
-        if !run.is_empty() {
-            let style = if run_hit { strong } else { Style::default() };
-            spans.push(Span::styled(run, style));
-        }
+        let shown: String = chars.iter().skip(start).take(width + 1).collect();
+        spans.extend(label_spans(&shown, &hit[start..]));
         if !self.detail.is_empty() {
             spans.push(Span::styled(
                 format!("  {}", self.detail),
@@ -144,7 +128,7 @@ pub struct Picker {
 }
 
 /// Lower case, with line breaks and tabs as spaces: one char for one char.
-fn fold(s: &str) -> impl Iterator<Item = char> + '_ {
+pub(super) fn fold(s: &str) -> impl Iterator<Item = char> + '_ {
     s.chars().map(|c| match c {
         '\n' | '\t' | '\r' => ' ',
         c => c.to_lowercase().next().unwrap_or(c),
@@ -152,14 +136,14 @@ fn fold(s: &str) -> impl Iterator<Item = char> + '_ {
 }
 
 /// The words of a query, folded.
-fn words(query: &str) -> Vec<Vec<char>> {
+pub(super) fn words(query: &str) -> Vec<Vec<char>> {
     query
         .split_whitespace()
         .map(|w| fold(w).collect())
         .collect()
 }
 
-fn find(hay: &[char], word: &[char]) -> Option<usize> {
+pub(super) fn find(hay: &[char], word: &[char]) -> Option<usize> {
     if word.is_empty() {
         return Some(0);
     }
@@ -167,7 +151,7 @@ fn find(hay: &[char], word: &[char]) -> Option<usize> {
 }
 
 /// Every character of `label` that a query word matches.
-fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
+pub(super) fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
     let hay: Vec<char> = fold(label).collect();
     let mut hit = vec![false; hay.len()];
     for w in words.iter().filter(|w| !w.is_empty()) {
@@ -179,6 +163,22 @@ fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
         }
     }
     hit
+}
+
+/// `label` with what was found in bold yellow.
+pub(super) fn label_spans(label: &str, hit: &[bool]) -> Vec<Span<'static>> {
+    let strong = Style::default()
+        .fg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    let chars: Vec<(char, bool)> = label.chars().zip(hit.iter().copied()).collect();
+    chars
+        .chunk_by(|a, b| a.1 == b.1)
+        .map(|run| {
+            let text: String = run.iter().map(|(c, _)| c).collect();
+            let style = if run[0].1 { strong } else { Style::default() };
+            Span::styled(text, style)
+        })
+        .collect()
 }
 
 /// Text on one line: runs of white space become one space.

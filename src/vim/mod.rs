@@ -4,6 +4,7 @@
 //! tracks counts and multi-key prefixes, and emits [`Command`]s that the reader
 //! applies. See `docs/superpowers/specs/2026-12-15-reading-core-design.md`.
 
+pub mod commands;
 pub mod ex;
 pub mod hints;
 pub mod line_edit;

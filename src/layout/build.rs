@@ -622,24 +622,29 @@ impl Builder<'_> {
         }
     }
 
+    /// The rows that the picture of element `index` is drawn on.
+    fn picture(&mut self, index: usize, rows: u16, block: usize) {
+        let figure = self.out.figures.len();
+        self.out.figures.push(FigureRef {
+            first_line: self.out.lines.len(),
+            rows,
+            x: 0,
+            cols: self.width,
+            element: index,
+            nth: 0,
+        });
+        for row in 0..rows {
+            let lb = self.line();
+            self.push(lb, LineKind::Figure { figure, row }, Some(block));
+        }
+    }
+
     fn figure(&mut self, index: usize, description: &str, extracted: bool) {
         let caption_style = self.style(Color::Magenta);
         let block = self.begin_block(index, BlockKind::Figure, description.to_string(), true);
         match self.opts.figure_rows.get(&index) {
             Some(&rows) if extracted && rows > 0 => {
-                let figure = self.out.figures.len();
-                self.out.figures.push(FigureRef {
-                    first_line: self.out.lines.len(),
-                    rows,
-                    x: 0,
-                    cols: self.width,
-                    element: index,
-                    nth: 0,
-                });
-                for row in 0..rows {
-                    let lb = self.line();
-                    self.push(lb, LineKind::Figure { figure, row }, Some(block));
-                }
+                self.picture(index, rows, block);
                 let mut lb = self.line();
                 lb.push("🖼️  ", caption_style, None);
                 lb.push(description, caption_style, Some(0));
@@ -796,6 +801,20 @@ impl Builder<'_> {
         self.blank();
     }
 
+    /// The picture of a diagram, which `source` is the code of.
+    fn diagram_picture(&mut self, index: usize, rows: u16, source: &str) {
+        const CAPTION: &str = "Diagram";
+        let block = self.begin_block(index, BlockKind::Figure, CAPTION.to_string(), true);
+        self.out.blocks[block].source = Some(source.to_string());
+        self.picture(index, rows, block);
+        let dim = self.style(Color::DarkGray);
+        let mut lb = self.line();
+        lb.push(CAPTION, dim, Some(0));
+        self.push(lb, LineKind::Text, Some(block));
+        self.end_block(block);
+        self.blank();
+    }
+
     /// A diagram drawn in `rows`, which `source` is the code of.
     fn diagram(&mut self, index: usize, rows: &[String], source: &str) {
         let block = self.begin_block(index, BlockKind::Code, rows.join("\n"), true);
@@ -836,9 +855,13 @@ impl Builder<'_> {
         let dim = self.style(Color::DarkGray);
         let mut note = "";
         if self.opts.diagrams && mermaid::is_mermaid(language) {
+            if let Some(&rows) = self.opts.figure_rows.get(&index) {
+                return self.diagram_picture(index, rows, text);
+            }
             match &*mermaid::draw(text, self.width as usize) {
                 Ok(rows) => return self.diagram(index, rows, text),
                 Err(mermaid::Why::Wide) => note = " · wider than the window",
+                Err(mermaid::Why::Loses) => note = " · as text it would lose words",
                 Err(mermaid::Why::Unknown) => {}
             }
         }

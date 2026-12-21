@@ -362,8 +362,11 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
     out
 }
 
-/// The text an anchor covers, on one line (the first block only when it
-/// spans several).
+/// Whether `block` is a figure, or a diagram drawn as one.
+fn is_picture(block: &crate::layout::Block) -> bool {
+    block.kind == crate::layout::BlockKind::Figure
+}
+
 /// What `y` copies for the selected item: a comment with its author (only
 /// its text for `yy`), a citation's full references, a link's address, a
 /// note's text, the changed text, or a figure's, table's, equation's or
@@ -397,11 +400,18 @@ pub(super) fn item_text(
         (Target::Review(ReviewKind::Link), Some(a)) => l.links.get(a.id)?.clone(),
         (Target::Review(ReviewKind::Note), Some(a)) => doc.notes.get(a.id)?.text.clone(),
         (Target::Review(ReviewKind::Change), Some(a)) => anchor_text(l, a),
-        _ => l.blocks.get(sel.at.block)?.text.trim().to_string(),
+        _ => {
+            let block = l.blocks.get(sel.at.block)?;
+            // A diagram is its code.
+            let code = block.source.as_deref().filter(|_| is_picture(block));
+            code.unwrap_or(&block.text).trim().to_string()
+        }
     };
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
+/// The text an anchor covers, on one line (the first block only when it
+/// spans several).
 pub(super) fn anchor_text(l: &DocLayout, a: &Anchor) -> String {
     let Some(block) = l.blocks.get(a.start.block) else {
         return String::new();
@@ -955,6 +965,13 @@ impl App {
                 ReviewKind::Citation | ReviewKind::Comment | ReviewKind::Change | ReviewKind::Note,
             ) => self.app_command(Command::Popup),
             _ => {
+                let block = self.tab.layout.blocks.get(sel.at.block);
+                let code = block
+                    .filter(|b| is_picture(b))
+                    .and_then(|b| b.source.clone());
+                if let Some(code) = code {
+                    return self.open_diagram(&code);
+                }
                 self.tab.reader.preview(&self.tab.layout, sel.at);
                 if self.tab.reader.refold {
                     self.sync_layout();
@@ -962,6 +979,20 @@ impl App {
                 }
                 self.tab.reader.park(&self.tab.layout);
             }
+        }
+    }
+
+    /// The picture of a diagram in the app that shows pictures, where a large
+    /// one can be looked at closely.
+    fn open_diagram(&mut self, code: &str) {
+        let made = crate::mermaid::picture::pictures(&[code]).pop().flatten();
+        let opened = match made {
+            Some(file) => open_external(&file.to_string_lossy()),
+            None => Err("The diagram has no picture".to_string()),
+        };
+        match opened {
+            Ok(()) => self.message = Some("Opened the diagram".into()),
+            Err(e) => self.error(e),
         }
     }
 
@@ -1199,7 +1230,7 @@ impl App {
             KeyCode::Char('q') | KeyCode::Char('R') => self.tab.sidebar = None,
             KeyCode::Char(':') => {
                 s.focused = false;
-                self.cmdline = Some(super::CmdLine::default());
+                self.open_cmdline("");
             }
             _ => {}
         }

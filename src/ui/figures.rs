@@ -8,15 +8,22 @@ use std::path::Path;
 use image::{imageops::FilterType, DynamicImage};
 use ratatui::Frame;
 use ratatui_image::{
-    picker::Picker, protocol::StatefulProtocol, CropOptions, Resize, StatefulImage,
+    picker::{Picker, ProtocolType},
+    protocol::StatefulProtocol,
+    CropOptions, Resize, StatefulImage,
 };
 
 use crate::document::{Document, DocumentElement};
 use crate::layout::{DocLayout, FigureRef};
+use crate::mermaid;
 use crate::widgets::FigureSlot;
 
 /// Wider images are scaled down on load; a terminal column is never sharper.
 const MAX_PIXELS_WIDE: u32 = 1600;
+/// The words in a diagram are small.
+const DIAGRAM_PIXELS_WIDE: u32 = 3600;
+/// Units of a diagram for a column: its words are as large as the text.
+const DIAGRAM_COLUMN: u32 = 9;
 
 struct Figure {
     image: DynamicImage,
@@ -67,10 +74,10 @@ impl Figures {
             0.5
         };
 
-        let read = |path: &Path, width: Option<u32>| {
+        let load = |path: &Path, width: Option<u32>, widest: u32| {
             let mut image = super::colour::read(path)?;
-            if image.width() > MAX_PIXELS_WIDE {
-                image = image.resize(MAX_PIXELS_WIDE, u32::MAX, FilterType::Triangle);
+            if image.width() > widest {
+                image = image.resize(widest, u32::MAX, FilterType::Triangle);
             }
             if image.color().has_alpha() {
                 image = on_white(&image);
@@ -86,7 +93,23 @@ impl Figures {
                 drawn: None,
             })
         };
+        let read = |path: &Path, width| load(path, width, MAX_PIXELS_WIDE);
         let mut figures = HashMap::new();
+        // Made of blocks, no word in a diagram could be read.
+        if picker.protocol_type() != ProtocolType::Halfblocks {
+            let (at, sources) = diagrams(document);
+            let paths = mermaid::picture::pictures(&sources);
+            for (index, path) in at.into_iter().zip(paths) {
+                let figure = path.and_then(|p| {
+                    let (px, _) = image::image_dimensions(&p).ok()?;
+                    let mut figure = load(&p, None, DIAGRAM_PIXELS_WIDE)?;
+                    let cols = px.div_ceil(DIAGRAM_COLUMN * mermaid::picture::SCALE);
+                    figure.most = Some(cols.clamp(1, u32::from(u16::MAX)) as u16);
+                    Some(figure)
+                });
+                figures.extend(figure.map(|f| (index, f)));
+            }
+        }
         let mut in_cells = HashMap::new();
         for (index, element) in document.elements.iter().enumerate() {
             match element {
@@ -181,6 +204,21 @@ impl Figures {
             frame.render_stateful_widget(widget, slot.area, protocol);
         }
     }
+}
+
+/// The Mermaid diagrams of `document` and their element indices.
+fn diagrams(document: &Document) -> (Vec<usize>, Vec<&str>) {
+    let elements = document.elements.iter().enumerate();
+    elements
+        .filter_map(|(i, e)| match e {
+            DocumentElement::CodeBlock { text, language, .. }
+                if mermaid::is_mermaid(language.as_deref()) =>
+            {
+                Some((i, text.as_str()))
+            }
+            _ => None,
+        })
+        .unzip()
 }
 
 /// Word shows figures on a white page: flatten transparency onto white so

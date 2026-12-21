@@ -48,7 +48,7 @@ cargo install wodu --locked
 
 Ready-made binaries are on the [releases page](https://github.com/yebo-liu/wodu/releases). On Linux you also need `libxcb`, for the clipboard.
 
-Two programs are used when you have them: [Zotero](https://www.zotero.org) 7 or later, to look up cited works, and [LibreOffice](https://www.libreoffice.org), to read old `.doc` files with their tables and pictures.
+Three programs are used when you have them: [Zotero](https://www.zotero.org) 7 or later, to look up cited works, and [LibreOffice](https://www.libreoffice.org), to read old `.doc` files with their tables and pictures; and merman-cli (`cargo install merman-cli --locked`), to draw Mermaid diagrams as pictures.
 
 Coming from mauna, as wodu was called for a day, or from doxx? wodu copies your settings and reading positions the first time it runs.
 
@@ -150,7 +150,7 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 | `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
-| ```` ```mermaid ```` | The diagram, drawn with lines and letters; copying it gives its code, and `Space u m` shows the code |
+| ```` ```mermaid ```` | The diagram: a picture where the terminal shows pictures and [merman-cli](https://github.com/Latias94/merman) is installed (`Enter` opens it full size), else drawn with lines and letters. Copying it gives its code, and `Space u m` shows the code |
 | `$x^2$`, `$$…$$` | Maths, drawn as Word's equations are: `\alpha^2` as α², fractions and matrices on lines of their own |
 
 Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines.
@@ -231,7 +231,7 @@ There is no cursor while reading: the page scrolls.
 | `zt` `zz` `zb` | The selection (or the top line) to the top, middle, bottom |
 | `zc` `zo` `za`, `zM` `zR`, `zm` `zr` | Fold the section at the top, all sections, one level more / less |
 | `o`, `R` | Outline in a sidebar on the left; review sidebar on the right |
-| `:` | Command line |
+| `:` | Every command, found by typing what it does (`:dark`, `:next comment`), with its keys beside it; also the command line (`:42`, `:w notes.md`) |
 | `J` `K` | Previous / next tab |
 | `q` | Close the tab; on the last one, quit |
 
@@ -455,7 +455,7 @@ wodu paper.docx --export ansi | less -R             # coloured text in a pager
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.
 - The AGU template's caption style carries an outline level, so its captions appear as headings.
 - An equation with LaTeX in it that wodu does not know is shown as LaTeX. Dataview queries are shown as code.
-- A Mermaid diagram wider than the window is shown as code: make the window wider, or the text smaller.
+- Without merman-cli, a Mermaid diagram is shown as code when it is wider than the window, or when words on its arrows would be lost.
 
 ## Development
 

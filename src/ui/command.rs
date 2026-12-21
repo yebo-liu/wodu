@@ -3,8 +3,9 @@
 
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::palette::{Choice, Palette};
 use super::App;
 use crate::ansi::{export_to_ansi_with_options, AnsiOptions};
 use crate::config::expand_home;
@@ -21,19 +22,52 @@ use crate::ColorDepth;
 const MAX_HISTORY: usize = 50;
 
 /// The command line being typed.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CmdLine {
     pub edit: LineEdit,
+    /// The commands above it.
+    pub palette: Palette,
     /// Tab completions and the one shown.
     completion: Option<(Vec<String>, usize)>,
 }
 
 impl App {
+    /// Open the command line with `text` in it.
+    pub(super) fn open_cmdline(&mut self, text: &str) {
+        let mut edit = LineEdit::new();
+        edit.text = text.to_string();
+        let mut palette = Palette::new(self.key_mode(), &self.recent_commands);
+        palette.filter(text);
+        self.cmdline = Some(CmdLine {
+            edit,
+            palette,
+            completion: None,
+        });
+    }
+
     /// A key while the command line is open; true means quit.
     pub(super) fn cmdline_key(&mut self, key: KeyEvent) -> bool {
         let Some(mut c) = self.cmdline.take() else {
             return false;
         };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // From the top of the list, Up goes to the lines typed before.
+        let step = match key.code {
+            KeyCode::Char('n' | 'j') if ctrl => Some(1),
+            KeyCode::Char('p' | 'k') if ctrl => Some(-1),
+            KeyCode::PageDown => Some(c.palette.page()),
+            KeyCode::PageUp => Some(-c.palette.page()),
+            KeyCode::Down if !c.edit.is_browsing() => Some(1),
+            KeyCode::Up if !c.palette.at_top() => Some(-1),
+            KeyCode::Tab if c.edit.text.is_empty() => Some(1),
+            KeyCode::BackTab if c.edit.text.is_empty() => Some(-1),
+            _ => None,
+        };
+        if let Some(by) = step {
+            c.palette.step(by);
+            self.cmdline = Some(c);
+            return false;
+        }
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             let back = key.code == KeyCode::BackTab;
             let next = match c.completion.take() {
@@ -54,6 +88,7 @@ impl App {
                 // The only match is a folder: Tab goes on inside it.
                 let inside = cands.len() == 1 && cands[0].ends_with(std::path::is_separator);
                 c.completion = (!inside).then_some((cands, i));
+                c.palette.filter(&c.edit.text);
             }
             self.cmdline = Some(c);
             return false;
@@ -61,6 +96,9 @@ impl App {
         c.completion = None;
         match c.edit.key(key, &self.cmd_history) {
             Edit::Accept => {
+                if let Choice::Run(what, does) = c.palette.choice() {
+                    return self.run_chosen(what, does);
+                }
                 let line = c.edit.text.trim().to_string();
                 if !line.is_empty() {
                     self.cmd_history.retain(|h| *h != line);
@@ -72,7 +110,10 @@ impl App {
                 self.run_ex(&line)
             }
             Edit::Cancel => false,
-            Edit::Changed | Edit::Unchanged => {
+            edited @ (Edit::Changed | Edit::Unchanged) => {
+                if edited == Edit::Changed {
+                    c.palette.filter(&c.edit.text);
+                }
                 self.cmdline = Some(c);
                 false
             }

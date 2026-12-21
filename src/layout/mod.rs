@@ -505,6 +505,25 @@ mod tests {
     }
 
     #[test]
+    fn a_diagram_with_a_picture_keeps_its_code() {
+        let code = "graph TD\n  A-->B";
+        let d = doc(vec![crate::document::DocumentElement::CodeBlock {
+            text: code.into(),
+            language: Some("mermaid".into()),
+            tokens: Vec::new(),
+        }]);
+        let mut o = opts();
+        o.diagrams = true;
+        o.figure_rows.insert(0, 5);
+        let l = DocLayout::build(&d, 30, &o);
+        assert_eq!((l.figures[0].rows, l.figures[0].element), (5, 0));
+        assert_eq!(l.blocks[0].kind, BlockKind::Figure);
+        assert_eq!(l.blocks[0].source.as_deref(), Some(code));
+        o.diagrams = false;
+        assert!(DocLayout::build(&d, 30, &o).figures.is_empty());
+    }
+
+    #[test]
     fn figure_without_image_is_one_caption_line() {
         let d = doc(vec![figure("Fig. 2")]);
         let l = DocLayout::build(&d, 40, &opts());

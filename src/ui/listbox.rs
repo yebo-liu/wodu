@@ -257,7 +257,7 @@ impl ListBox {
 
 /// The first row on screen so that `selected` shows in `rows` rows, moving
 /// from `offset` as little as possible.
-fn scrolled(offset: usize, selected: usize, rows: usize) -> usize {
+pub(super) fn scrolled(offset: usize, selected: usize, rows: usize) -> usize {
     if selected < offset {
         selected
     } else if rows > 0 && selected >= offset + rows {

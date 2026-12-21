@@ -78,6 +78,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         app.draw_tab_list(f, rows[0]);
     }
 
+    if app.cmdline.is_some() {
+        app.draw_palette(f, rows[0]);
+    }
+
     if app.show_help {
         draw_help(f, app);
     }
@@ -498,8 +502,9 @@ const VIM_HELP: &[(&str, &str)] = &[
         "",
         "Ctrl-h left, Ctrl-l right, Ctrl-w w other side, Ctrl-w c close",
     ),
+    ("Command", ": lists every command: type what it does, Enter"),
     (
-        "Command",
+        "",
         ":42  :set nu  :set tw=80  :w notes.md  :marks  :noh  :q",
     ),
     (
