@@ -136,6 +136,7 @@ const LEADER_TABS: &[Hint] = &[
     h("b", "Back to the last tab"),
     h("d", "Close this tab"),
     h("o", "Close the other tabs"),
+    h("u", "Reopen the tab closed last"),
     h("r", "Reopen the tabs of last time"),
 ];
 

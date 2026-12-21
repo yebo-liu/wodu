@@ -480,11 +480,11 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
-        "Space b r reopen the tabs of last time   (or wodu --last)",
+        "Space b j by letter   Space b r the tabs of last time (or wodu --last)",
     ),
     (
         "",
-        "Space b j by letter   q or Space b d close   Space b o others   :qa all",
+        "q or Space b d close   Space b u undo that   Space b o others   :qa all",
     ),
     (
         "Outline",

@@ -26,6 +26,8 @@ pub(super) enum Goes {
     Behind(usize),
     /// Among the tabs of last time: the nth, and whether it was in front.
     Reopened { nth: usize, front: bool },
+    /// Where it was among the tabs before it was closed.
+    Back,
     /// Where a link in document `from` was followed, at this place.
     Here {
         from: PathBuf,
@@ -94,6 +96,13 @@ pub(super) fn file_name(path: &Path) -> String {
     path.file_name()
         .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
         .to_string()
+}
+
+/// What is known of the closed tab that has loaded again.
+fn back_from(coming: &mut Vec<tab::Closed>, goes: &Goes, path: &Path) -> Option<tab::Closed> {
+    let at = coming.iter().position(|c| c.path == path)?;
+    let closed = coming.remove(at);
+    (*goes == Goes::Back).then_some(closed)
 }
 
 impl App {
@@ -233,6 +242,10 @@ impl App {
                     found,
                     ..Startup::default()
                 };
+                let back = back_from(&mut self.coming_back, &goes, &loaded.path);
+                if let Some(back) = &back {
+                    startup.saved = back.saved.clone();
+                }
                 if goes == Goes::Again {
                     if absolute(self.tab.path()) != loaded.path {
                         // Looked at again when it is next in front.
@@ -241,7 +254,7 @@ impl App {
                     // Where the reader is, rather than what was last saved.
                     startup.saved = self.tab.saved_state(&self.cmd_history);
                 }
-                if !matches!(goes, Goes::Again | Goes::Reopened { .. }) {
+                if !matches!(goes, Goes::Again | Goes::Back | Goes::Reopened { .. }) {
                     self.count_opening(&loaded.path);
                 }
                 let mut tab = self.new_tab(document, figures, startup);
@@ -252,6 +265,7 @@ impl App {
                     // Another tab came to the front meanwhile.
                     Goes::Here { .. } => self.show_in_front(tab),
                     Goes::Front | Goes::At(_) | Goes::Found(_) => self.show_in_front(tab),
+                    Goes::Back => self.put_at(back.map_or(0, |b| b.at), tab),
                     Goes::Reopened { nth, front } => {
                         tab.order = Some(nth);
                         self.put_among(tab, front);
@@ -267,6 +281,7 @@ impl App {
                 }
             }
             Err(e) => {
+                back_from(&mut self.coming_back, &goes, &loaded.path);
                 // The status line has one row: the first line of the reason.
                 let reason = e.to_string();
                 let reason = reason.lines().next().unwrap_or_default();

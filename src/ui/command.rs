@@ -272,6 +272,7 @@ impl App {
             LeaderCmd::TabList => self.open_tab_list(false),
             LeaderCmd::LastTab => self.last_tab(),
             LeaderCmd::CloseOtherTabs => self.close_other_tabs(),
+            LeaderCmd::UndoClose => self.undo_close(),
             LeaderCmd::LastTabs => self.reopen_tabs(),
             LeaderCmd::FindFile => self.open_finder(super::Scope::Library),
             LeaderCmd::FindConversation => self.open_finder(super::Scope::Conversations),

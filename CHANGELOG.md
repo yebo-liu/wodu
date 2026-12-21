@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Paths are links** in Markdown and in Claude Code's sessions: `f` and its letter (or `]u`, then `Enter`) opens `file:///Users/me/x.html`, `/Users/me/x.md` or `~/x.md:10` as it stands in the text or in code. Files that wodu reads open in wodu, others in their own app.
 - **Plain text files** (`.txt`) open as they are written, with their web addresses and paths as links. The finder and the search inside files leave them out until you type `.txt` with your words, except those you have read before; `txt = true` under `[library]` always lists them.
+- `Space b u` brings back the tab you closed last, in its place and at the line where you were; again, the one closed before it.
 
 ### Changed
 

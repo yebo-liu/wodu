@@ -92,6 +92,10 @@ pub struct App {
     tab: DocTab,
     before: Vec<DocTab>,
     after: Vec<DocTab>,
+    /// The tabs closed since wodu started, the last one last, and those of
+    /// them that are loading again.
+    closed: Vec<tab::Closed>,
+    coming_back: Vec<tab::Closed>,
     /// Where the tab bar was drawn last (no rows with one tab), and the
     /// columns of each name in it.
     tab_bar: Rect,
@@ -190,6 +194,8 @@ impl App {
             tab: DocTab::blank(ReaderState::reader(scrolloff, vim), review),
             before: Vec::new(),
             after: Vec::new(),
+            closed: Vec::new(),
+            coming_back: Vec::new(),
             tab_bar: Rect::default(),
             tab_cells: Vec::new(),
             tab_letters: false,

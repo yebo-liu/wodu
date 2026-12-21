@@ -187,6 +187,47 @@ fn closing_goes_to_the_next_tab_and_the_last_one_quits() {
 }
 
 #[test]
+fn a_closed_tab_comes_back() {
+    let dir = Folder::new("undo_close");
+    let text: String = (0..80).map(|n| format!("Paragraph {n}\n\n")).collect();
+    let mut s = Screen::reading(&dir.note("a.md", &text));
+    for name in ["b.md", "c.md"] {
+        let path = dir.note(name, &text);
+        s.keys(&format!(":e {}\r", path.display()));
+        s.settle();
+    }
+    s.keys(" bu");
+    assert!(s.text().contains("No closed tab"), "{}", s.text());
+
+    // In its place, at the line it was at.
+    s.keys("J20j");
+    let shown = s.rows()[1..5].to_vec();
+    assert!(!s.keys("q"));
+    assert_eq!(s.app.tab_names(), ["a.md", "c.md"]);
+    assert!(s.text().contains("Space b u"), "{}", s.text());
+    s.keys(" bu");
+    s.settle();
+    assert_eq!(s.app.tab_names(), ["a.md", "b.md", "c.md"]);
+    assert_eq!(s.front(), "b.md");
+    assert_eq!(s.rows()[1..5], shown);
+
+    // One after the other; one that is open again is passed over.
+    s.keys(" bo bu");
+    s.settle();
+    assert_eq!(s.app.tab_names(), ["a.md", "b.md"]);
+    s.keys(" bu");
+    s.settle();
+    assert_eq!(s.app.tab_names(), ["a.md", "b.md", "c.md"]);
+    let b = dir.0.join("b.md");
+    s.keys("Jqq");
+    s.keys(&format!(":e {}\r", b.display()));
+    s.settle();
+    s.keys(" bu bu");
+    s.settle();
+    assert_eq!(s.app.tab_count(), 3);
+}
+
+#[test]
 fn qall_quits_with_tabs_open() {
     let mut s = Screen::with(vec![long("a"), long("b")]);
     assert!(s.keys(":qa\r"));

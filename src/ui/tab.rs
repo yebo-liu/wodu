@@ -28,6 +28,14 @@ const LETTERS: &str = "asdfghjklqwertyuiopzxcvbnm";
 /// The widest a name gets in the bar.
 const MAX_NAME: usize = 32;
 
+/// A tab that was closed: its file, its place from the left, and where the
+/// reader was in it.
+pub(super) struct Closed {
+    pub(super) path: PathBuf,
+    pub(super) at: usize,
+    pub(super) saved: Option<DocumentState>,
+}
+
 /// One open document and where the reader is in it.
 pub struct DocTab {
     /// The document as loaded, with every tracked change.
@@ -340,7 +348,12 @@ impl App {
         if self.only_one_tab() {
             return;
         }
+        let front = self.before.len();
         let others: Vec<DocTab> = self.before.drain(..).chain(self.after.drain(..)).collect();
+        // The leftmost comes back first, so that each finds its place.
+        for (i, tab) in others.iter().enumerate().rev() {
+            self.remember_closed(tab, i + usize::from(i >= front));
+        }
         self.save_tabs(&others.iter().collect::<Vec<_>>());
         self.message = Some(match others.len() {
             1 => "Closed the other tab".into(),
@@ -489,12 +502,28 @@ impl App {
         tab.seat = self.new_seat();
         let at = self.tabs().position(|t| t.order > tab.order);
         let at = at.unwrap_or(self.tab_count());
+        self.insert(at, tab);
+        if front {
+            self.go_to_tab(at);
+        }
+    }
+
+    /// Put `tab` in front, as the one at `at` from the left.
+    pub(super) fn put_at(&mut self, at: usize, mut tab: DocTab) {
+        if self.tab.blank {
+            return self.show_in_front(tab);
+        }
+        tab.seat = self.new_seat();
+        let at = at.min(self.tab_count());
+        self.insert(at, tab);
+        self.go_to_tab(at);
+    }
+
+    /// The tab in front stays there.
+    fn insert(&mut self, at: usize, tab: DocTab) {
         match at.checked_sub(self.before.len() + 1) {
             Some(after) => self.after.insert(after, tab),
             None => self.before.insert(at, tab),
-        }
-        if front {
-            self.go_to_tab(at);
         }
     }
 
@@ -564,6 +593,7 @@ impl App {
         if self.tab.blank {
             return true;
         }
+        let at = self.before.len();
         let next = if !self.after.is_empty() {
             self.after.remove(0)
         } else if let Some(previous) = self.before.pop() {
@@ -577,7 +607,13 @@ impl App {
         self.leave_tab();
         self.save_tabs(&[&self.tab]);
         let scrolloff = self.tab.reader.scrolloff;
-        self.tab = next;
+        let closed = std::mem::replace(&mut self.tab, next);
+        self.remember_closed(&closed, at);
+        if self.tab_list.is_none() {
+            let name = super::open::file_name(closed.path());
+            self.message = Some(format!("Closed {name} (Space b u reopens it)"));
+            self.message_is_error = false;
+        }
         self.tab.reader.scrolloff = scrolloff;
         // Closed from the list of tabs, the next is only looked at.
         if self.tab_list.is_none() {
@@ -585,6 +621,31 @@ impl App {
         }
         self.sync_layout();
         false
+    }
+
+    fn remember_closed(&mut self, tab: &DocTab, at: usize) {
+        self.closed.push(Closed {
+            path: super::open::absolute(tab.path()),
+            at,
+            saved: tab.saved_state(&self.cmd_history),
+        });
+    }
+
+    /// `Space b u`: open the tab closed last again, where it was and at the
+    /// line it was at. Again, the one closed before it.
+    pub(super) fn undo_close(&mut self) {
+        while let Some(closed) = self.closed.pop() {
+            let path = closed.path.clone();
+            let open = self.tabs().any(|t| super::open::absolute(t.path()) == path);
+            if open {
+                continue;
+            }
+            if path.exists() {
+                self.coming_back.push(closed);
+            }
+            return self.open_path(&path, super::Goes::Back);
+        }
+        self.message = Some("No closed tab to reopen".into());
     }
 
     /// The names in the bar: file names, with as much of the folder as it

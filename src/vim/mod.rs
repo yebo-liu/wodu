@@ -206,6 +206,8 @@ pub enum LeaderCmd {
     LastTab,
     /// `Space b o`
     CloseOtherTabs,
+    /// `Space b u`: open the tab closed last again.
+    UndoClose,
     /// Open the tabs of the last time again (`Space b r`).
     LastTabs,
     /// `Space f f`: find a file in the library folders.

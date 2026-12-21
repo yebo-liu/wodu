@@ -181,6 +181,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `Space b b` | Back to the tab used before this one |
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
 | `Space b o` | Close the other tabs |
+| `Space b u` | Bring back the tab you closed last, where it was; again for the one before it |
 | `Space b r` | Reopen the tabs of last time, each where you left it; `Ctrl-r` in the finder that `wodu` opens, or `wodu --last` |
 | `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
 | `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
