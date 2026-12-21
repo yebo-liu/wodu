@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If wodu helped your work, you can cite it as below."
+title: "wodu: a terminal reader for Word manuscripts and Markdown notes"
+abstract: >-
+  wodu reads Word documents and Markdown notes in the terminal, with tracked
+  changes, comments, footnotes, equations, figures and citations linked to
+  Zotero, under the keys of Vim and Zotero Vim Plus.
+type: software
+authors:
+  - family-names: Liu
+    given-names: Yebo
+license: MIT
+repository-code: "https://github.com/yebo-liu/wodu"
+version: 0.5.0
+date-released: 2026-12-21
+keywords:
+  - docx
+  - markdown
+  - terminal
+  - reader
+  - zotero
+  - vim
