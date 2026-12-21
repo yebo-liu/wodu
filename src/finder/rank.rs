@@ -75,6 +75,14 @@ fn atoms(query: &str) -> Vec<Atom> {
         .collect()
 }
 
+/// Whether `query` asks for plain text files: `.txt`, `sites.txt`.
+pub fn asks_for_plain(query: &str) -> bool {
+    query.split_whitespace().any(|w| {
+        let w = w.trim_end_matches('$').to_lowercase();
+        w.ends_with(".txt") && !w.starts_with('!')
+    })
+}
+
 impl Ranker {
     /// The entries that match, best first, as indices. With nothing typed:
     /// those read most, then those changed lately.

@@ -4,7 +4,9 @@
 use std::path::Path;
 
 /// Extensions of readable files, lower case.
-pub const EXTENSIONS: &[&str] = &["docx", "doc", "docm", "dotx", "dotm", "md", "markdown"];
+pub const EXTENSIONS: &[&str] = &[
+    "docx", "doc", "docm", "dotx", "dotm", "md", "markdown", "txt",
+];
 
 /// Extensions of Markdown files, lower case.
 const MARKDOWN: &[&str] = &["md", "markdown"];
@@ -12,6 +14,12 @@ const MARKDOWN: &[&str] = &["md", "markdown"];
 /// Whether `path` is read as Markdown.
 pub fn is_markdown(path: &Path) -> bool {
     has_extension(path, MARKDOWN)
+}
+
+/// Whether `path` is plain text. Folders hold many such files that nobody
+/// reads (data, logs), so lists of files show them only when asked.
+pub fn is_plain(path: &Path) -> bool {
+    has_extension(path, &["txt"])
 }
 
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
@@ -45,6 +53,7 @@ mod tests {
             "t.dotm",
             "n.md",
             "N.Markdown",
+            "README.TXT",
         ] {
             assert!(is_readable(Path::new(name)), "{name}");
         }

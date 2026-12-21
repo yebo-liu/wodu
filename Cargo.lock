@@ -3092,6 +3092,7 @@ dependencies = [
  "crossterm 0.29.0",
  "dirs",
  "docx-rs",
+ "encoding_rs",
  "ignore",
  "image 0.25.10",
  "jiff",

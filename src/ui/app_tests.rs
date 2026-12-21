@@ -332,6 +332,46 @@ fn the_finder_narrows_and_opens_in_a_tab() {
 }
 
 #[test]
+fn plain_text_files_are_listed_when_asked_for() {
+    let dir = Folder::new("find_txt");
+    dir.word("sites.docx");
+    let note = |name: &str| std::fs::write(dir.0.join(name), "a mantle plume\n").unwrap();
+    for name in ["sites.txt", "samples.txt", "plume.md"] {
+        note(name);
+    }
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    assert!(s.text().contains("Find 2/2"), "{}", s.text());
+    s.keys("sites");
+    assert!(s.text().contains("Find 1/2"), "{}", s.text());
+    s.keys(" .txt");
+    assert!(s.text().contains("Find 1/4"), "{}", s.text());
+    s.keys("\r");
+    s.settle();
+    assert_eq!(s.front(), "sites.txt");
+    assert!(s.text().contains("a mantle plume"));
+    // One read before is like any other.
+    s.keys(" ff");
+    s.settle();
+    assert!(s.text().contains("Find 3/3"), "{}", s.text());
+    // With nothing else to show, they show.
+    s.keys("samples");
+    assert!(s.text().contains("Find 1/4"), "{}", s.text());
+    s.keys("\x1b\x1b fsmantle");
+    s.settle();
+    assert!(s.text().contains("2 in 2 files"), "{}", s.text());
+    s.keys(" .txt");
+    s.settle();
+    let text = s.text();
+    assert!(
+        text.contains("2 in 2 files") && text.contains("samples.txt"),
+        "{text}"
+    );
+    assert!(!text.contains("plume.md"), "{text}");
+}
+
+#[test]
 fn the_selection_stays_on_its_file_while_files_come_in() {
     let dir = Folder::new("find_grow");
     dir.word("b.docx");

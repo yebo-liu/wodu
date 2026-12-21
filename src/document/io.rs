@@ -18,7 +18,7 @@ pub(crate) fn validate_docx_file(file_path: &Path) -> Result<()> {
     // A .doc that is really a zip package (renamed .docx) is read as one.
     if !super::formats::EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()) {
         bail!(
-            "Invalid file format. Expected a Word document or Markdown (.docx, .doc, .md), got .{}\n\
+            "Invalid file format. Expected a Word document, Markdown or plain text (.docx, .doc, .md, .txt), got .{}\n\
             Note: wodu reads no other files (.xlsx, .zip, etc.)",
             extension
         );

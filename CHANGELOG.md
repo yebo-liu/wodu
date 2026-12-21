@@ -9,7 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Paths are links** in Markdown and in Claude Code's sessions: `f` and its letter (or `]u`, then `Enter`) opens `file:///Users/me/x.html`, `/Users/me/x.md` or `~/x.md:10` as it stands in the text or in code. Word and Markdown files open in wodu, others in their own app.
+- **Paths are links** in Markdown and in Claude Code's sessions: `f` and its letter (or `]u`, then `Enter`) opens `file:///Users/me/x.html`, `/Users/me/x.md` or `~/x.md:10` as it stands in the text or in code. Files that wodu reads open in wodu, others in their own app.
+- **Plain text files** (`.txt`) open as they are written, with their web addresses and paths as links. The finder and the search inside files leave them out until you type `.txt` with your words, except those you have read before; `txt = true` under `[library]` always lists them.
+
+### Changed
+
+- In Markdown outside an Obsidian vault, lines stay apart unless the file was wrapped at a column by an editor: chats, addresses and lists of facts no longer run together.
+- A wide table of short cells that does not fit shows each row under its headers, several columns to a line, rather than a line for each cell.
+
+### Fixed
+
+- Word tables whose cells span several columns or rows: headers stand over their own columns, on screen and in exports, and a second row of headers is shown as headers. Before, values could stand beside the wrong name.
+- Equations that fill a table cell are drawn, not shown as LaTeX.
+- Chinese and Japanese text fills its lines, and no line starts with a comma or a closing bracket.
 
 ## [0.5.0] - 2026-12-21
 

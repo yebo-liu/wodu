@@ -64,6 +64,9 @@ pub fn load_document(file_path: &Path, image_options: ImageOptions) -> Result<Do
     if super::formats::is_markdown(file_path) {
         return super::markdown::load(file_path, image_options);
     }
+    if super::formats::is_plain(file_path) {
+        return super::plain::load(file_path, image_options);
+    }
     // A Word 97-2003 .doc is read through a temporary .docx.
     if super::convert::format(file_path)? == super::convert::Format::Legacy {
         let converted = super::convert::to_docx(file_path)?;

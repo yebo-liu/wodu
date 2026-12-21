@@ -11,7 +11,8 @@ use std::sync::Arc;
 use quick_xml::events::Event;
 use regex::{Regex, RegexBuilder};
 
-use crate::document::formats::is_markdown;
+use crate::document::formats::{is_markdown, is_plain};
+use crate::document::plain;
 
 /// Paragraphs kept of one file; the rest are only counted.
 const KEPT: usize = 50;
@@ -232,6 +233,12 @@ pub fn text_of(path: &Path) -> Option<String> {
             Ok(text) => text,
             Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
         });
+    }
+    if is_plain(path) {
+        let bytes = std::fs::read(path).ok()?;
+        let paragraphs = plain::paragraphs(&plain::decoded(&bytes));
+        let lines = paragraphs.iter().map(|p| p.replace('\n', " "));
+        return Some(lines.collect::<Vec<_>>().join("\n"));
     }
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;

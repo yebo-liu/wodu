@@ -1,7 +1,7 @@
 //! Searching inside files (`Space f s`, `Space f S`): the paragraphs of every
 //! document in the library or a folder that hold the words typed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -18,6 +18,7 @@ use unicode_width::UnicodeWidthStr;
 use super::finder::{from_root, lit, short, Scope};
 use super::listbox::{Frames, ListAct, ListBox};
 use super::{App, Goes};
+use crate::document::formats::is_plain;
 use crate::finder::scan::{self, Scan};
 use crate::finder::text::{self, FileHits, Search, Words};
 use crate::layout::{search, AnchorKind, Query, TextPos};
@@ -47,6 +48,14 @@ pub struct Grep {
     listed: Vec<(PathBuf, Option<SystemTime>)>,
     /// The files, the most used and then the newest first.
     files: Arc<Vec<PathBuf>>,
+    /// Plain text files are searched without being asked for.
+    all_plain: bool,
+    /// Those of `files` that are plain text, and those of them that are
+    /// searched only when asked for: never read before.
+    plain: HashSet<usize>,
+    aside: HashSet<usize>,
+    /// Only plain text files are searched: `.txt` was typed too.
+    only_plain: bool,
     search: Option<Search>,
     /// When the query changed, until it is searched for.
     typed: Option<Instant>,
@@ -70,15 +79,25 @@ impl Grep {
     fn start(&mut self) {
         self.typed = None;
         self.search = None;
-        let query = self.list.query.trim().to_lowercase();
+        let (query, only_plain) = asked(&self.list.query);
         // Words typed further are in the files that had their beginnings.
         let narrower = self.whole
+            && self.only_plain == only_plain
             && !self.asked.is_empty()
             && self
                 .asked
                 .split_whitespace()
                 .all(|old| query.split_whitespace().any(|new| new.contains(old)));
-        let among = narrower.then(|| self.found.keys().copied().collect());
+        let among = match narrower {
+            true => self.found.keys().copied().collect(),
+            false => (0..self.files.len())
+                .filter(|i| match only_plain {
+                    true => self.plain.contains(i),
+                    false => !self.aside.contains(i),
+                })
+                .collect(),
+        };
+        self.only_plain = only_plain;
         self.found.clear();
         self.rows.clear();
         self.moved = false;
@@ -89,7 +108,7 @@ impl Grep {
             return;
         }
         if let Some(words) = Words::new(&self.asked) {
-            self.search = Some(text::start(self.files.clone(), among, words));
+            self.search = Some(text::start(self.files.clone(), Some(among), words));
         }
     }
 
@@ -114,6 +133,10 @@ impl Grep {
                     .then(when_b.cmp(when_a))
                     .then(a.cmp(b))
             });
+            let plain = |(i, (path, _)): (usize, &(PathBuf, _))| is_plain(path).then_some(i);
+            self.plain = listed.iter().enumerate().filter_map(plain).collect();
+            let unread = |i: &usize| !self.all_plain && !used.contains_key(&listed[*i].0);
+            self.aside = self.plain.iter().copied().filter(unread).collect();
             self.files = Arc::new(listed.into_iter().map(|(path, _)| path).collect());
             self.typed = None;
             self.start();
@@ -172,6 +195,18 @@ impl Grep {
     }
 }
 
+/// The words to look for, and whether in plain text files only: `.txt`
+/// beside other words says so.
+fn asked(query: &str) -> (String, bool) {
+    let query = query.trim().to_lowercase();
+    let (kinds, words): (Vec<&str>, Vec<&str>) =
+        query.split_whitespace().partition(|w| *w == ".txt");
+    match kinds.is_empty() || words.is_empty() {
+        true => (query, false),
+        false => (words.join(" "), true),
+    }
+}
+
 /// One letter is in every paragraph; one Chinese character is a word.
 fn long_enough(query: &str) -> bool {
     query.chars().count() > 1 || !query.is_ascii()
@@ -188,6 +223,10 @@ impl App {
             list: ListBox::default(),
             listed: Vec::new(),
             files: Arc::default(),
+            all_plain: self.library.txt,
+            plain: HashSet::new(),
+            aside: HashSet::new(),
+            only_plain: false,
             search: None,
             typed: None,
             asked: String::new(),
@@ -353,7 +392,7 @@ impl App {
             }
         };
         let reading = if grep.reading() { "…" } else { "" };
-        let waiting = !long_enough(grep.list.query.trim());
+        let waiting = !long_enough(&asked(&grep.list.query).0);
         // Where the selected one is: the rows have no room for it.
         let foot = grep.wanted().map(|(path, _)| {
             let folder = path.parent().map(|p| from_root(p, &grep.roots));

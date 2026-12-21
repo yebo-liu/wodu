@@ -154,7 +154,7 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 | ```` ```mermaid ```` | The diagram: a picture where the terminal shows pictures and [merman-cli](https://github.com/Latias94/merman) is installed (in colours that suit the page; `Enter` opens it full size in its author's), else drawn with lines and letters. Copying it gives its code, and `Space u m` shows the code |
 | `$x^2$`, `$$…$$` | Maths, drawn as Word's equations are: `\alpha^2` as α², fractions and matrices on lines of their own |
 
-Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines.
+Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it stays one too, except in files wrapped at a column by an editor, whose lines are joined.
 
 A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
 
@@ -197,6 +197,8 @@ Tell it where your documents are in the [settings file](#settings):
 folders = ["~/Papers", "~/Projects"]   # searched with every folder inside
 ignore = ["old", "backup"]             # names of folders and files to leave out
 ```
+
+Plain text files (`.txt`) are often data or logs, so the list and the search leave them out, except those you have read before. Type `.txt` with your words to look among them, or set `txt = true` to have them always.
 
 Without `[library]` it searches the folder you started wodu in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
 
@@ -372,6 +374,7 @@ diagrams = true         # Mermaid diagrams drawn, not as code (:set diagrams, Sp
 [library]
 folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder wodu started in
 ignore = []             # names of folders and files it leaves out
+txt = false             # list plain text files without being asked for .txt
 ```
 
 wodu remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands. It finds them again by their text, so they stay in place when you edit the document elsewhere.

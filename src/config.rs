@@ -58,11 +58,15 @@ pub struct LibraryConfig {
     /// ignore = ["old", "backup"]: names of files and folders to pass over.
     #[serde(default)]
     pub ignore: Vec<String>,
+    /// txt = true: list and search plain text files like the others, not
+    /// only when `.txt` is typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub txt: bool,
 }
 
 impl LibraryConfig {
     fn is_empty(&self) -> bool {
-        self.folders.is_empty() && self.ignore.is_empty()
+        self.folders.is_empty() && self.ignore.is_empty() && !self.txt
     }
 
     /// The folders, with `~` as the home folder.

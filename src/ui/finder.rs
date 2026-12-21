@@ -17,8 +17,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::listbox::{Frames, ListAct, ListBox};
 use super::{App, Goes};
 use crate::config::Config;
-use crate::document::formats::is_readable;
-use crate::finder::rank::{Entry, Ranker};
+use crate::document::formats::{is_plain, is_readable};
+use crate::finder::rank::{asks_for_plain, Entry, Ranker};
 use crate::finder::scan::{self, Found, Scan};
 use crate::state::StateManager;
 
@@ -44,7 +44,11 @@ pub struct Finder {
     index: HashMap<PathBuf, usize>,
     /// The entries that match, best first.
     shown: Vec<usize>,
+    /// Those there are to match: plain text files count when they are listed.
+    total: usize,
     ranker: Ranker,
+    /// Plain text files are listed without being asked for.
+    plain: bool,
     /// The folders being read; None once they all are.
     scan: Option<Scan>,
     /// The files this reading found: others of `entries` are gone from disk.
@@ -92,6 +96,16 @@ impl Finder {
             .filter(|_| self.moved)
             .map(|e| e.path.clone());
         self.shown = self.ranker.rank(&self.entries, &self.list.query);
+        self.total = self.entries.len();
+        if !self.plain && !asks_for_plain(&self.list.query) {
+            // Those read before, and all when there is nothing else.
+            let listed = |e: &Entry| e.used > 0.0 || !is_plain(&e.path);
+            let shown = |i: &usize| listed(&self.entries[*i]);
+            if self.scan.is_some() || self.shown.iter().any(shown) {
+                self.shown.retain(shown);
+                self.total = self.entries.iter().filter(|e| listed(e)).count();
+            }
+        }
         self.unsorted = false;
         self.sorted_at = Instant::now();
         let at = kept
@@ -244,7 +258,9 @@ impl App {
             entries: Vec::new(),
             index: HashMap::new(),
             shown: Vec::new(),
+            total: 0,
             ranker: Ranker::default(),
+            plain: self.library.txt,
             scan: Some(scan),
             seen: HashSet::new(),
             moved: false,
@@ -378,7 +394,7 @@ impl App {
                 "{} {}/{}{reading}{place}",
                 if talks { "Conversations" } else { "Find" },
                 finder.shown.len(),
-                finder.entries.len()
+                finder.total
             ),
             rows: usize::MAX,
             empty: if finder.entries.is_empty() && finder.scan.is_some() {

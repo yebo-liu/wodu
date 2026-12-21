@@ -40,8 +40,8 @@ mod zotero;
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
-    /// Documents to open, each in a tab (.docx, .doc, .md), a folder to find one in, or - to
-    /// read one from a pipe
+    /// Documents to open, each in a tab (.docx, .doc, .md, .txt), a folder to find one in,
+    /// or - to read one from a pipe
     #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
 

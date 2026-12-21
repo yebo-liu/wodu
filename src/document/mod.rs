@@ -14,6 +14,7 @@ pub(crate) mod loader;
 pub mod markdown;
 pub mod models;
 pub(crate) mod parsing;
+pub mod plain;
 pub mod query;
 pub mod view;
 
