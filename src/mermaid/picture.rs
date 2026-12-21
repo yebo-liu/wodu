@@ -131,7 +131,7 @@ fn picture(source: &str, paper: Paper, tool: &Path, dir: &Path) -> Option<PathBu
     // Another version of the tool may draw it better.
     let made = tool.metadata().and_then(|m| m.modified()).ok();
     (&look.source, look.theme, look.appearance, look.background).hash(&mut hasher);
-    (SCALE, made).hash(&mut hasher);
+    (SCALE, tool, made).hash(&mut hasher);
     let id = hasher.finish();
     if FAILED.lock().is_ok_and(|f| f.contains(&id)) {
         return None;
@@ -211,11 +211,16 @@ mod tests {
         let tool = dir.join("tool");
         std::fs::write(&tool, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The same for all, as when they are written in one tick of the clock.
+        let hour = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let hour = Duration::from_secs(hour.unwrap().as_secs() / 3600 * 3600);
+        let file = std::fs::File::options().append(true).open(&tool).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + hour).unwrap();
         (dir, tool)
     }
 
     #[test]
-    fn a_picture_is_made_once() {
+    fn a_picture_is_made_once_or_not_at_all() {
         let script = r#"for last; do :; done; cat > "$last"; echo x >> "$(dirname "$0")/runs""#;
         let (dir, tool) = with_tool("once", script);
         let file = picture("graph TD", Paper::White, &tool, &dir).unwrap();
@@ -228,10 +233,9 @@ mod tests {
         let runs = std::fs::read_to_string(dir.join("runs")).unwrap();
         assert_eq!(runs.lines().count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
-    }
 
-    #[test]
-    fn what_the_tool_cannot_draw_leaves_nothing() {
+        // What a tool cannot draw leaves nothing. (In the same test: a script
+        // cannot be run on Linux while another thread starts a program.)
         let (dir, tool) = with_tool("fails", r#"for last; do :; done; echo x > "$last"; exit 1"#);
         assert_eq!(picture("graph TD", Paper::White, &tool, &dir), None);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
@@ -239,6 +243,11 @@ mod tests {
             picture("graph TD", Paper::White, &dir.join("none"), &dir),
             None
         );
+        std::fs::remove_dir_all(dir).unwrap();
+
+        // That is remembered of that tool only.
+        let (dir, tool) = with_tool("again", script);
+        assert!(picture("graph TD", Paper::White, &tool, &dir).is_some());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
