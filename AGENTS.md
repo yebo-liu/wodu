@@ -82,7 +82,7 @@ Always run before pushing:
 
 ## Git Commit Guidelines
 
-- No signature blocks in commit messages
+- No signature blocks in commit messages, except a `Co-Authored-By: Claude …` line where Claude helped
 
 ## Changelog Guidelines
 

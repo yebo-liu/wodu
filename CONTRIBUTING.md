@@ -37,7 +37,7 @@ CI runs the same checks (`cargo fmt --all -- --check`, `cargo clippy --all-targe
 
 ## Commit messages
 
-Conventional commit format: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, etc. No signature blocks.
+Conventional commit format: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, etc. No signature blocks, except a `Co-Authored-By` line for an AI assistant that helped.
 
 ## Code style
 
