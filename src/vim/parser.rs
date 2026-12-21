@@ -669,7 +669,6 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('b'), 'd') => Cmd(Command::Quit),
         (Some('b'), 'o') => run(L::CloseOtherTabs),
         (Some('b'), 'u') => run(L::UndoClose),
-        (Some('b'), 'r') => run(L::LastTabs),
 
         (Some('r'), 'r') => Cmd(Command::CycleReview),
         (Some('r'), 'm') => run(L::SetReview(ReviewMode::Markup)),
@@ -1312,7 +1311,6 @@ mod tests {
         assert_eq!(n(" bb"), tab(LeaderCmd::LastTab));
         assert_eq!(n(" bo"), tab(LeaderCmd::CloseOtherTabs));
         assert_eq!(n(" bu"), tab(LeaderCmd::UndoClose));
-        assert_eq!(n(" br"), tab(LeaderCmd::LastTabs));
         assert_eq!(n(" bd"), cmd(Command::Quit));
         assert_eq!(n(" ,"), tab(LeaderCmd::TabList));
         assert_eq!(n("  "), tab(LeaderCmd::FindFile));

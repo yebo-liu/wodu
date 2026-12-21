@@ -58,7 +58,7 @@ Coming from mauna, as wodu was called for a day, or from doxx? wodu copies your 
 wodu manuscript.docx            # one document
 wodu draft.docx notes.md        # each in a tab
 wodu                            # find one by name
-wodu --last                     # what the last window had open
+wodu --last                     # the tabs open last time
 ```
 
 | Press | To |
@@ -182,7 +182,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
 | `Space b o` | Close the other tabs |
 | `Space b u` | Bring back the tab you closed last, where it was; again for the one before it |
-| `Space b r` | Reopen what was open in the window you closed last, each document where you left it; again for the window before it. Also `Ctrl-r` in the finder that `wodu` opens, or `wodu --last` |
+| `wodu --last`, or `Ctrl-r` in the finder that `wodu` opens | The tabs of last time, each where you left it |
 | `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
 | `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
 | `:qa` | Quit with every tab |
@@ -285,7 +285,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `m` Mermaid diagrams drawn, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
 | `Space ,` | Open tabs |
-| `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others, `u` undo closing, `r` reopen the last window's |
+| `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others, `u` bring back the one closed last |
 | `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
 </details>

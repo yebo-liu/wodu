@@ -153,16 +153,10 @@ pub struct StateManager {
     /// How much each document is used, by absolute path.
     #[serde(default)]
     uses: HashMap<String, Use>,
-    /// The tabs open in the windows that ended last, the newest at the end.
+    /// The tabs open when wodu last ended with more than one.
     #[serde(default)]
-    pub windows: Vec<Tabs>,
-    /// What 0.5.0 kept of them: those of one window.
-    #[serde(default, skip_serializing)]
-    last_tabs: Tabs,
+    pub last_tabs: Tabs,
 }
-
-/// Windows whose tabs are kept.
-const WINDOWS: usize = 10;
 
 impl StateManager {
     /// Create a new empty state manager
@@ -170,7 +164,6 @@ impl StateManager {
         Self {
             documents: HashMap::new(),
             uses: HashMap::new(),
-            windows: Vec::new(),
             last_tabs: Tabs::default(),
         }
     }
@@ -188,26 +181,10 @@ impl StateManager {
         let mut manager: StateManager =
             serde_json::from_str(&contents).context("Failed to parse state file")?;
 
-        if manager.windows.is_empty() {
-            let old = std::mem::take(&mut manager.last_tabs);
-            manager.window_ended(old);
-        }
-
         // Clean up old entries (older than 90 days)
         manager.cleanup_old_entries(Duration::from_secs(90 * 24 * 60 * 60));
 
         Ok(manager)
-    }
-
-    /// A window ended with these tabs open.
-    pub fn window_ended(&mut self, tabs: Tabs) {
-        if tabs.files.is_empty() {
-            return;
-        }
-        self.windows.retain(|w| w.files != tabs.files);
-        self.windows.push(tabs);
-        let over = self.windows.len().saturating_sub(WINDOWS);
-        self.windows.drain(..over);
     }
 
     /// Save state to disk
@@ -377,25 +354,6 @@ mod tests {
         assert_eq!(absolute(Path::new("src/../a.docx")), here.join("a.docx"));
         let gone = Path::new("no such folder/../a.docx");
         assert!(absolute(gone).ends_with("a.docx"));
-    }
-
-    #[test]
-    fn the_windows_that_ended_last_are_kept() {
-        let tabs = |names: &[&str]| Tabs {
-            files: names.iter().map(PathBuf::from).collect(),
-            front: 0,
-        };
-        let mut manager = StateManager::new();
-        manager.window_ended(tabs(&["/a", "/b"]));
-        manager.window_ended(tabs(&["/c"]));
-        manager.window_ended(tabs(&[]));
-        manager.window_ended(tabs(&["/a", "/b"]));
-        assert_eq!(manager.windows, [tabs(&["/c"]), tabs(&["/a", "/b"])]);
-        for n in 0..20 {
-            manager.window_ended(tabs(&[&format!("/{n}")]));
-        }
-        assert_eq!(manager.windows.len(), WINDOWS);
-        assert_eq!(manager.windows[WINDOWS - 1], tabs(&["/19"]));
     }
 
     #[test]

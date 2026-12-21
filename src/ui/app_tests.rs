@@ -1437,7 +1437,7 @@ fn the_tabs_of_last_time_open_again() {
 
     // In the order they had, with the same one in front.
     let mut s = library(&dir);
-    s.app.windows = vec![open.clone()];
+    s.app.last_tabs = open.clone();
     s.keys(" ff");
     s.settle();
     assert!(
@@ -1454,8 +1454,8 @@ fn the_tabs_of_last_time_open_again() {
     // After what is open; a file that is gone is left out.
     std::fs::remove_file(&open.files[2]).unwrap();
     let mut s = Screen::reading(&dir.note("d.md", "# Other"));
-    s.app.windows = vec![open];
-    s.keys(" br");
+    s.app.last_tabs = open;
+    s.app.reopen_tabs();
     s.settle();
     let names = s.app.tab_names();
     assert_eq!(names, ["d.md", "a.md", "b.md"]);
@@ -1463,32 +1463,6 @@ fn the_tabs_of_last_time_open_again() {
     // Closing one and reading on is not quitting.
     s.keys("qj");
     assert_eq!(s.app.closing, None);
-}
-
-#[test]
-fn windows_closed_before_come_back_one_by_one() {
-    let dir = Folder::new("windows");
-    let note = |name| dir.note(name, "# Note");
-    let window = |files: Vec<std::path::PathBuf>, front| crate::state::Tabs { files, front };
-    let mut s = Screen::reading(&note("a.md"));
-    s.keys(" br");
-    assert!(s.text().contains("No closed window"), "{}", s.text());
-    s.app.windows = vec![
-        window(vec![note("c.md"), note("b.md"), note("d.md")], 1),
-        window(vec![note("b.md")], 0),
-        window(vec![note("a.md")], 0),
-    ];
-    // The one that ended last held only what is open here.
-    s.keys(" br");
-    s.settle();
-    assert_eq!(s.app.tab_names(), ["a.md", "b.md"]);
-    assert_eq!(s.front(), "b.md");
-    s.keys(" br");
-    s.settle();
-    assert_eq!(s.app.tab_names(), ["a.md", "b.md", "c.md", "d.md"]);
-    assert_eq!(s.front(), "c.md");
-    s.keys(" br");
-    assert!(s.text().contains("No closed window"), "{}", s.text());
 }
 
 #[test]

@@ -542,41 +542,25 @@ impl App {
         }
     }
 
-    /// The tabs of the window that ended last, but for files that are gone
-    /// or open here; when that leaves none, of the one before it.
+    /// The tabs of last time whose files are still there and not open.
     fn last_tabs(&self) -> Vec<(PathBuf, bool)> {
-        let windows = match self.persist {
-            true => StateManager::load().unwrap_or_default().windows,
-            false => self.windows.clone(),
+        let tabs = match self.persist {
+            true => StateManager::load().unwrap_or_default().last_tabs,
+            false => self.last_tabs.clone(),
         };
-        let open: Vec<PathBuf> = self
-            .tabs()
-            .filter(|t| !t.blank)
-            .map(|t| super::open::absolute(t.path()))
-            .collect();
-        for Tabs { files, front } in windows.into_iter().rev() {
-            let files = files.into_iter().enumerate();
-            let mut left: Vec<(PathBuf, bool)> = files
-                .map(|(i, file)| (file, i == front))
-                .filter(|(file, _)| file.exists() && !open.contains(file))
-                .collect();
-            if !left.iter().any(|t| t.1) {
-                if let Some(first) = left.first_mut() {
-                    first.1 = true;
-                }
-            }
-            if !left.is_empty() {
-                return left;
-            }
-        }
-        Vec::new()
+        let front = tabs.front;
+        let files = tabs.files.into_iter().enumerate();
+        files
+            .map(|(i, file)| (file, i == front))
+            .filter(|(file, _)| file.exists())
+            .collect()
     }
 
     /// Open the tabs of last time, after those that are open.
     pub(super) fn reopen_tabs(&mut self) {
         let last = self.last_tabs();
         if last.is_empty() {
-            self.message = Some("No closed window to reopen".into());
+            self.message = Some("No tabs from last time".into());
             // Nothing is open behind the finder it was asked in.
             if self.tab.blank {
                 self.open_finder(super::Scope::Library);
@@ -599,11 +583,8 @@ impl App {
         let last = self.last_tabs();
         let names: Vec<String> = last.iter().map(|t| super::open::file_name(&t.0)).collect();
         (!names.is_empty()).then(|| {
-            let these = names.join(", ");
-            match names.len() {
-                1 => format!("Ctrl-r reopens {these}"),
-                n => format!("Ctrl-r reopens the last {n} tabs: {these}"),
-            }
+            let n = names.len();
+            format!("Ctrl-r reopens the last {n} tabs: {}", names.join(", "))
         })
     }
 
