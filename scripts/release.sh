@@ -47,4 +47,4 @@ git tag "v$new_version"
 git push origin main
 git push origin "v$new_version"
 
-log "v$new_version tagged and pushed — GitHub Actions will handle the rest."
+log "v$new_version tagged and pushed — GitHub Actions builds the binaries. Homebrew and crates.io: see RELEASE_CHECKLIST.md."

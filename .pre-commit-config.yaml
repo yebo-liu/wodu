@@ -1,4 +1,4 @@
-# Pre-commit hooks for doxx
+# Pre-commit hooks for wodu
 # Install with: pre-commit install
 # Run manually: pre-commit run --all-files
 

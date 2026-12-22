@@ -22,8 +22,7 @@ chmod +x .git/hooks/pre-push
 
 ## Release workflow
 
-1. Update `CHANGELOG.md` (move `[Unreleased]` entries to the new version section)
-2. Run `./scripts/release.sh [major|minor|patch]`
-
-The script bumps `Cargo.toml`, runs fmt/clippy/tests, commits, tags, and pushes.
-GitHub Actions handles binaries, crates.io, Homebrew, Scoop, AUR, and WinGet from there.
+Follow [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md). Once `CHANGELOG.md` is ready,
+`./scripts/release.sh [major|minor|patch]` can do the version, commit and tag steps: it
+bumps `Cargo.toml`, runs fmt/clippy/tests, commits, tags, and pushes. GitHub Actions then
+builds the binaries; the Homebrew tap and crates.io are done by hand.

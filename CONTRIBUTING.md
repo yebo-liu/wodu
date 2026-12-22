@@ -1,6 +1,6 @@
 # Contributing to wodu
 
-Thanks for your interest in improving wodu! This document covers the practical steps for submitting a change. For deeper technical context (project structure, key dependencies, known issues), see [AGENTS.md](AGENTS.md) — it's written for AI coding agents but is equally useful for human contributors.
+Thanks for your interest in improving wodu! This document covers the practical steps for submitting a change. For the project's conventions (keys, examples, known limits), see [AGENTS.md](AGENTS.md): it's written for AI coding agents but is equally useful for human contributors.
 
 ## Getting started
 
@@ -12,7 +12,7 @@ cargo test
 cargo run -- tests/fixtures/minimal.docx
 ```
 
-**Requirements:** Rust 1.70+, and `libxcb` on Linux.
+**Requirements:** Rust 1.92+, and `libxcb` on Linux.
 
 ## Before you open a PR
 
@@ -21,7 +21,7 @@ cargo run -- tests/fixtures/minimal.docx
 3. **Add tests.** New parsing logic, especially in `src/document/parsing/`, should have unit tests. Bug fixes should include a regression test where practical.
 4. **Update `CHANGELOG.md`** for any user-facing change, under `## [Unreleased]`. Follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format — one line per entry, no sub-bullets, standard sections only (Added/Changed/Deprecated/Removed/Fixed/Security). Internal refactors with no user-visible effect don't need an entry; the commit message covers those.
 
-## Before every commit
+## While working
 
 ```bash
 ./scripts/quick-check.sh   # fmt, clippy, tests - fast, run this often
@@ -37,7 +37,7 @@ CI runs the same checks (`cargo fmt --all -- --check`, `cargo clippy --all-targe
 
 ## Commit messages
 
-Conventional commit format: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, etc. No signature blocks, except a `Co-Authored-By` line for an AI assistant that helped.
+One plain line that says what changes for the reader; `git log --oneline` shows the style. No signature blocks, except a `Co-Authored-By` line for an AI assistant that helped.
 
 ## Code style
 
