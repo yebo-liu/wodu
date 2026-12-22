@@ -2,7 +2,7 @@
 //! added while wodu is closed shifts the numbers; so each saved place keeps
 //! a little of its block's text, and is found again by it.
 
-use crate::layout::{Block, DocLayout};
+use crate::layout::{Block, BlockKind, DocLayout};
 
 /// Characters of text kept with a place.
 const KEPT: usize = 80;
@@ -52,9 +52,25 @@ pub fn find_among(
     if kept.is_empty() {
         return None;
     }
-    (0..l.blocks.len())
-        .filter(|&i| is(i))
-        .min_by_key(|&i| i.abs_diff(near))
+    let nearest = |is: &dyn Fn(usize) -> bool| {
+        (0..l.blocks.len())
+            .filter(|&i| is(i))
+            .min_by_key(|&i| i.abs_diff(near))
+    };
+    nearest(&is).or_else(|| {
+        // Up to 0.6.0 an item of a Word list began with its marker.
+        let (marker, text) = kept.split_once(' ')?;
+        let cut = kept.chars().count() == KEPT;
+        let item = |i: usize| {
+            let now = snippet_of(l, i);
+            l.blocks[i].kind == BlockKind::ListItem
+                && takes(&l.blocks[i])
+                && (now == text || cut && now.starts_with(text))
+        };
+        (marker == "*" || marker.ends_with(['.', ')']))
+            .then(|| nearest(&item))
+            .flatten()
+    })
 }
 
 #[cfg(test)]
@@ -72,6 +88,26 @@ mod tests {
         assert_eq!(find(&l, 2, "x"), None);
         assert_eq!(find(&l, 1, ""), Some(1));
         assert_eq!(find(&l, 9, ""), None);
+    }
+
+    #[test]
+    fn a_list_item_saved_with_its_marker() {
+        let item = |text: &str| crate::document::ListItem {
+            runs: vec![run(text)],
+            level: 0,
+            marker: None,
+        };
+        let long = "seeds ".repeat(20);
+        let items = vec![item("peas"), item(&long)];
+        let list = crate::document::DocumentElement::List {
+            items,
+            ordered: false,
+        };
+        let l = DocLayout::build(&doc(vec![para("beans"), list]), 40, &opts());
+        assert_eq!(find(&l, 7, "* peas"), Some(1));
+        assert_eq!(find(&l, 7, &snippet(&format!("12. {long}"))), Some(2));
+        assert_eq!(find(&l, 7, "* beans"), None);
+        assert_eq!(find(&l, 7, "green peas"), None);
     }
 
     #[test]

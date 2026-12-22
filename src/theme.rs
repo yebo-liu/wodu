@@ -1,10 +1,56 @@
-//! Light or dark terminal: the few colours wodu paints behind text (status
-//! bar, selected list entries, search matches, commented text) must suit
-//! the terminal's background, or dark text lands on a dark fill.
+//! The look of the page. One accent, from the terminal's own palette, for
+//! headings and links; the rest of the hierarchy is weight, space and shades
+//! between the terminal's text and its background. Fills must suit that
+//! background, or dark text lands on a dark fill.
 
+use std::cell::Cell;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use ratatui::style::{Color, Modifier, Style};
+
+type Rgb = (u8, u8, u8);
+
+/// The terminal's own text and background colours and which kind of
+/// background that is, when it said so and shows 24-bit colour.
+static PAPER: OnceLock<(Background, Rgb, Rgb)> = OnceLock::new();
+
+thread_local! {
+    /// What the interface is drawn on (see [`set_current`]).
+    static CURRENT: Cell<Background> = const { Cell::new(Background::Dark) };
+}
+
+/// The background that [`accent`], [`muted`] and [`faint`] suit from now on.
+pub fn set_current(background: Background) {
+    CURRENT.set(background);
+}
+
+/// [`Background::accent`] for the interface around the text.
+pub fn accent() -> Style {
+    Style::default().fg(CURRENT.get().accent())
+}
+
+/// [`Background::muted`] for the interface around the text.
+pub fn muted() -> Style {
+    Style::default().fg(CURRENT.get().muted())
+}
+
+/// [`Background::faint`] for the interface around the text.
+pub fn faint() -> Style {
+    Style::default().fg(CURRENT.get().faint())
+}
+
+/// The title of a sidebar, readable also when its border is faint.
+pub fn title(focused: bool) -> Style {
+    let style = if focused { accent() } else { muted() };
+    style.add_modifier(Modifier::BOLD)
+}
+
+/// `part` of the way from `from` to `to`.
+fn mix(from: Rgb, to: Rgb, part: f32) -> Color {
+    let at = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * part).round() as u8;
+    Color::Rgb(at(from.0, to.0), at(from.1, to.1), at(from.2, to.2))
+}
 
 /// The terminal's background, as vim's `background` option names it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,25 +77,52 @@ impl Background {
         }
     }
 
-    /// The status bar, after the mode badges.
-    pub fn status(self) -> Style {
-        match self {
-            Background::Dark => Style::default().fg(Color::White).bg(Color::DarkGray),
-            Background::Light => Style::default()
-                .fg(Color::Indexed(235))
-                .bg(Color::Indexed(252)),
+    /// `part` of the way from the terminal's background to its text colour,
+    /// or `dark` or `light` where those are not known.
+    fn shade(self, part: f32, dark: Color, light: Color) -> Color {
+        match PAPER.get() {
+            Some((background, text, paper)) if *background == self => mix(*paper, *text, part),
+            _ if self == Background::Dark => dark,
+            _ => light,
         }
+    }
+
+    /// Headings, links and what is chosen. Plain blue is hard to read on
+    /// black in many terminals.
+    pub fn accent(self) -> Color {
+        match self {
+            Background::Dark => Color::LightBlue,
+            Background::Light => Color::Blue,
+        }
+    }
+
+    /// Text that stands back: citations, captions, bullets, labels.
+    pub fn muted(self) -> Color {
+        self.shade(0.62, Color::DarkGray, Color::DarkGray)
+    }
+
+    /// Rules, borders and the lines of tables.
+    pub fn faint(self) -> Color {
+        self.shade(0.25, Color::Indexed(240), Color::Indexed(249))
+    }
+
+    /// Behind code, and the bars above and below the text.
+    pub fn fill(self) -> Color {
+        self.shade(0.07, Color::Indexed(236), Color::Indexed(254))
+    }
+
+    /// The status bar and the tab in front.
+    pub fn status(self) -> Style {
+        Style::default().bg(self.fill())
     }
 
     /// The selected entry of a list or the sidebar; `focused` when the list
     /// has the keys. The text keeps the terminal's own colour, so only a
     /// fill that suits the background is set.
     pub fn selection(self, focused: bool) -> Style {
-        let bg = match (self, focused) {
-            (Background::Dark, true) => Color::Rgb(40, 50, 70),
-            (Background::Dark, false) => Color::Rgb(35, 35, 35),
-            (Background::Light, true) => Color::Rgb(196, 214, 238),
-            (Background::Light, false) => Color::Rgb(222, 222, 222),
+        let bg = match focused {
+            true => self.shade(0.16, Color::Rgb(40, 50, 70), Color::Rgb(196, 214, 238)),
+            false => self.shade(0.08, Color::Rgb(35, 35, 35), Color::Rgb(222, 222, 222)),
         };
         Style::default().bg(bg)
     }
@@ -93,12 +166,22 @@ pub fn background(choice: Option<&str>) -> Background {
         return b;
     }
     let mut options = terminal_colorsaurus::QueryOptions::default();
-    options.timeout = Duration::from_millis(200);
-    match terminal_colorsaurus::theme_mode(options) {
-        Ok(terminal_colorsaurus::ThemeMode::Light) => Background::Light,
-        Ok(terminal_colorsaurus::ThemeMode::Dark) => Background::Dark,
-        Err(_) => from_colorfgbg(std::env::var("COLORFGBG").ok().as_deref()),
+    options.timeout = Duration::from_secs(1);
+    let Ok(palette) = terminal_colorsaurus::color_palette(options) else {
+        return from_colorfgbg(std::env::var("COLORFGBG").ok().as_deref());
+    };
+    let background = match palette.theme_mode() {
+        terminal_colorsaurus::ThemeMode::Light => Background::Light,
+        terminal_colorsaurus::ThemeMode::Dark => Background::Dark,
+    };
+    let depth = std::env::var("COLORTERM").unwrap_or_default();
+    if matches!(depth.as_str(), "truecolor" | "24bit") {
+        let text = palette.foreground.scale_to_8bit();
+        let paper = palette.background.scale_to_8bit();
+        // Asked once: what was there first is as good.
+        let _ = PAPER.set((background, text, paper));
     }
+    background
 }
 
 /// `COLORFGBG="15;0"`: the last field is the background's ANSI index;

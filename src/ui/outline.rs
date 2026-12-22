@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Position, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, ListState},
     Frame,
@@ -259,13 +259,13 @@ impl App {
             o.selected = here;
         }
         let border = match o.focused {
-            true => Color::Cyan,
-            false => Color::DarkGray,
+            true => crate::theme::accent(),
+            false => crate::theme::faint(),
         };
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border))
-            .title(" Outline ");
+            .border_style(border)
+            .title(Span::styled(" Outline ", crate::theme::title(o.focused)));
         let inner = block.inner(area);
         let rows = inner.height as usize;
         o.offset = if o.selected < o.offset {

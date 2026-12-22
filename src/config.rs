@@ -88,7 +88,7 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 /// [display] max_width = 100: keep the text column at most this many columns wide,
-/// centred in the window (unset or 0: use the whole window).
+/// centred in the window (unset: 100; 0: use the whole window).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DisplayConfig {
     #[serde(default)]

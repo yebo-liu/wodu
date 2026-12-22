@@ -16,10 +16,12 @@ use super::App;
 use crate::keymap::{Action, Keymap};
 use crate::layout::Pos;
 use crate::reader::Mode;
+use crate::theme;
 use crate::vim::VisualKind;
 use crate::widgets::ReaderView;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    theme::set_current(app.background);
     // The tab bar: with two or more tabs, on a screen with room for text.
     let bar = u16::from(app.tab_count() > 1 && f.area().height > 5);
     let rows = Layout::default()
@@ -167,10 +169,8 @@ fn draw_numbers(f: &mut Frame, area: Rect, app: &App, top: usize) {
         app.tab.reader.cursor.line
     };
     let total = app.tab.layout.lines.len();
-    let dim = Style::default().fg(Color::DarkGray);
-    let here = Style::default()
-        .fg(Color::Yellow)
-        .add_modifier(Modifier::BOLD);
+    let dim = theme::muted();
+    let here = theme::accent().add_modifier(Modifier::BOLD);
     let width = area.width as usize - 1;
     let lines: Vec<Line> = (top..top + area.height as usize)
         .map(|line| {
@@ -191,6 +191,11 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         width: area.width.saturating_sub(1),
         ..area
     };
+    // Some air at the sides, where there is room for it.
+    if text.width >= 60 {
+        text.x += 2;
+        text.width -= 3;
+    }
     if let Some(max) = app.max_width {
         if text.width > max {
             text.x += (text.width - max) / 2;
@@ -258,7 +263,10 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         Scrollbar::default()
             .orientation(ScrollbarOrientation::VerticalRight)
             .begin_symbol(None)
-            .end_symbol(None),
+            .end_symbol(None)
+            .track_symbol(None)
+            .thumb_symbol("▐")
+            .thumb_style(theme::faint()),
         area,
         &mut bar,
     );
@@ -281,7 +289,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn draw_status(f: &mut Frame, area: Rect, app: &App) {
-    let (badge, badge_bg) = match (app.outline_focused(), app.tab.reader.mode) {
+    let (badge, color) = match (app.outline_focused(), app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
         _ if app.finder.is_some() => (" FIND ", Color::Cyan),
         _ if app.grep.is_some() => (" SEARCH ", Color::Cyan),
@@ -304,9 +312,11 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         (_, Mode::Prompt) => (" SEARCH ", Color::Yellow),
         (_, Mode::Label) => (" JUMP ", Color::Magenta),
         (_, Mode::Cursor) if app.vim => (" CURSOR ", Color::Cyan),
-        _ => (" NORMAL ", Color::Blue),
+        _ => (" NORMAL ", app.background.accent()),
     };
     let base = app.background.status();
+    let dim = base.patch(theme::muted());
+    let badge_style = base.fg(color).add_modifier(Modifier::BOLD);
 
     let file = super::open::file_name(app.tab.path());
     let l = &app.tab.layout;
@@ -350,23 +360,11 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let left = truncate(&left, room);
     let pad = room.saturating_sub(left.width()) + 1;
     let line = Line::from(vec![
-        Span::styled(
-            badge,
-            Style::default()
-                .fg(Color::Black)
-                .bg(badge_bg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            review,
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(left, base),
+        Span::styled(badge, badge_style),
+        Span::styled(review, badge_style.fg(Color::Green)),
+        Span::styled(left, dim),
         Span::styled(" ".repeat(pad), base),
-        Span::styled(right, base),
+        Span::styled(right, dim),
     ]);
     f.render_widget(Paragraph::new(line).style(base), area);
 }
@@ -581,7 +579,7 @@ fn draw_help(f: &mut Frame, app: &mut App) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Yellow)),
+                .border_style(theme::accent()),
         )
         .wrap(Wrap { trim: false });
     f.render_widget(help, area);

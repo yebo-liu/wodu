@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use crossterm::event::KeyEvent;
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     Frame,
 };
@@ -76,14 +76,14 @@ impl PickItem {
         }
         let mut spans = Vec::new();
         if start > 0 {
-            spans.push(Span::styled("…", Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled("…", crate::theme::muted()));
         }
         let shown: String = chars.iter().skip(start).take(width + 1).collect();
         spans.extend(label_spans(&shown, &hit[start..]));
         if !self.detail.is_empty() {
             spans.push(Span::styled(
                 format!("  {}", self.detail),
-                Style::default().fg(Color::DarkGray),
+                crate::theme::muted(),
             ));
         }
         Line::from(spans)
@@ -167,9 +167,7 @@ pub(super) fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
 
 /// `label` with what was found in bold yellow.
 pub(super) fn label_spans(label: &str, hit: &[bool]) -> Vec<Span<'static>> {
-    let strong = Style::default()
-        .fg(Color::Yellow)
-        .add_modifier(Modifier::BOLD);
+    let strong = crate::theme::accent().add_modifier(Modifier::BOLD);
     let chars: Vec<(char, bool)> = label.chars().zip(hit.iter().copied()).collect();
     chars
         .chunk_by(|a, b| a.1 == b.1)

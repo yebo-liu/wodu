@@ -37,12 +37,6 @@ pub fn run_style(f: &TextFormatting, color: bool) -> Style {
         style = style.add_modifier(Modifier::CROSSED_OUT);
     }
     if color {
-        if f.code {
-            style = style.fg(Color::Green);
-        }
-        if f.tag {
-            style = style.fg(Color::Magenta);
-        }
         if let Some(c) = f.color.as_deref().and_then(hex_to_color) {
             style = style.fg(c);
         }
@@ -52,8 +46,8 @@ pub fn run_style(f: &TextFormatting, color: bool) -> Style {
 
 /// `style` with the review marks of `meta`: insertions underlined, deletions
 /// struck through, and with colour: insertions green, deletions red,
-/// commented text on a dim yellow background, links blue and underlined,
-/// citations cyan, note references yellow.
+/// commented text on a dim yellow background, links in the accent colour and
+/// underlined, citations and tags standing back, code on a fill.
 pub fn review_style(
     mut style: Style,
     meta: &RunMeta,
@@ -73,20 +67,20 @@ pub fn review_style(
     if meta.link.as_deref().is_some_and(|l| l.starts_with(MISSING)) {
         style = style.add_modifier(Modifier::DIM);
         if color {
-            style = style.fg(Color::DarkGray);
+            style = style.fg(background.muted());
         }
     } else if meta.link.is_some() {
         style = style.add_modifier(Modifier::UNDERLINED);
         if color && meta.change.is_none() {
-            style = style.fg(Color::Blue);
+            style = style.fg(background.accent());
         }
     }
     if color && meta.change.is_none() {
         if meta.citation.is_some() {
-            style = style.fg(Color::Cyan);
+            style = style.fg(background.muted());
         }
         if meta.note.is_some() {
-            style = style.fg(Color::Yellow);
+            style = style.fg(background.accent());
         }
     }
     if color && !meta.comments.is_empty() {
@@ -118,12 +112,14 @@ pub fn graphemes(
     let mut out = Vec::new();
     let mut ch = 0;
     for run in runs {
-        let mut style = review_style(
-            run_style(&run.formatting, color),
-            &run.meta,
-            color,
-            background,
-        );
+        let mut style = run_style(&run.formatting, color);
+        if color && run.formatting.tag {
+            style = style.fg(background.muted());
+        }
+        if color && run.formatting.code {
+            style = style.bg(background.fill());
+        }
+        let mut style = review_style(style, &run.meta, color, background);
         if run.formatting.highlight {
             style = if color {
                 style.bg(background.comment())

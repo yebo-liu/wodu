@@ -4,7 +4,7 @@
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::Modifier,
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Widget},
 };
@@ -54,10 +54,10 @@ impl Panel {
         Clear.render(area, buf);
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::DarkGray))
+            .border_style(crate::theme::faint())
             .title(Span::styled(
                 format!(" {} ", self.title),
-                Style::default().add_modifier(Modifier::BOLD),
+                crate::theme::accent().add_modifier(Modifier::BOLD),
             ));
         let inner = block.inner(area);
         block.render(area, buf);
@@ -67,9 +67,7 @@ impl Panel {
         let cols = self.columns(area.width);
         let rows = self.entries.len().div_ceil(cols);
         let (key_w, col_w) = self.column_widths();
-        let key_style = Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD);
+        let key_style = crate::theme::accent().add_modifier(Modifier::BOLD);
         // Fill down each column first, like which-key.
         for (i, (key, desc)) in self.entries.iter().enumerate() {
             let (col, row) = (i / rows, i % rows);

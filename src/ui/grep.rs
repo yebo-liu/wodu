@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crossterm::event::KeyEvent;
 use ratatui::{
     layout::Rect,
-    style::{Color, Style},
+    style::Style,
     text::{Line, Span},
     Frame,
 };
@@ -448,8 +448,8 @@ fn row_line(
     let name = super::review::truncate(name, column);
     let gap = column.saturating_sub(name.width()) + 2;
     let style = match again {
-        true => Style::default().fg(Color::DarkGray),
-        false => Style::default().fg(Color::Cyan),
+        true => crate::theme::muted(),
+        false => crate::theme::accent(),
     };
     let mut spans = vec![Span::styled(name, style), Span::raw(" ".repeat(gap))];
     let text = super::review::truncate(text, width.saturating_sub(column + 2));

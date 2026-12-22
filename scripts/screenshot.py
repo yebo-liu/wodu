@@ -154,6 +154,13 @@ class Graphics:
         if b'\x1b[16t' in data:
             os.write(self.fd, b'\x1b[6;%d;%dt' % (self.cell[1], self.cell[0]))
             data = data.replace(b'\x1b[16t', b'')
+        for code, colour in ((b'10', FG), (b'11', BG)):  # its text and background colours
+            for end in (b'\x07', b'\x1b\\'):
+                ask = b'\x1b]' + code + b';?' + end
+                if ask in data:
+                    parts = '/'.join(colour[i:i + 2] * 2 for i in (0, 2, 4))
+                    os.write(self.fd, b'\x1b]' + code + b';rgb:' + parts.encode() + end)
+                    data = data.replace(ask, b'')
         # pyte knows "save the cursor" by its older name only.
         return data.replace(b'\x1b[s', b'\x1b7').replace(b'\x1b[u', b'\x1b8')
 

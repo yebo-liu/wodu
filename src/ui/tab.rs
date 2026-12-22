@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::Modifier,
     text::{Line, Span},
     widgets::Paragraph,
     Frame,
@@ -723,14 +723,14 @@ impl App {
         while first < front && (first..=front).map(size).sum::<usize>() > width + 1 {
             first += 1;
         }
-        let dim = Style::default().fg(Color::DarkGray);
+        let dim = crate::theme::faint();
         let mut spans = Vec::new();
         let mut x = area.x;
         for (i, text) in texts.into_iter().enumerate().skip(first) {
             let style = if i == front {
                 self.background.status().add_modifier(Modifier::BOLD)
             } else {
-                Style::default()
+                crate::theme::muted()
             };
             let end = x.saturating_add(text.width() as u16).min(area.right());
             if x >= area.right() {

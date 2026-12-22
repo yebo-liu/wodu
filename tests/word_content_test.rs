@@ -649,3 +649,57 @@ fn hyperlink_field_links_its_result() {
     let markdown = format_as_markdown(&view(&doc, ViewMode::Final));
     assert!(markdown.contains("Go [there](https://example.org/x)"));
 }
+
+#[test]
+fn words_own_lists_are_lists() {
+    use docx_rs::{
+        AbstractNumbering, IndentLevel, Level, LevelJc, LevelText, NumberFormat, Numbering,
+        NumberingId, Start,
+    };
+    let level = |at, format: &str, text: &str| {
+        let (format, text) = (NumberFormat::new(format), LevelText::new(text));
+        Level::new(at, Start::new(1), format, text, LevelJc::new("left"))
+    };
+    let item = |text: &str, list, level| {
+        Paragraph::new()
+            .add_run(Run::new().add_text(text))
+            .numbering(NumberingId::new(list), IndentLevel::new(level))
+    };
+    let docx = Docx::new()
+        .add_abstract_numbering(
+            AbstractNumbering::new(1)
+                .add_level(level(0, "bullet", "•"))
+                .add_level(level(1, "bullet", "◦")),
+        )
+        .add_abstract_numbering(AbstractNumbering::new(2).add_level(level(0, "decimal", "%1.")))
+        .add_numbering(Numbering::new(1, 1))
+        .add_numbering(Numbering::new(2, 2))
+        .add_paragraph(item("Seeds", 1, 0))
+        .add_paragraph(item("Peas", 1, 1))
+        .add_paragraph(Paragraph::new().add_run(Run::new().add_text("Then, in order:")))
+        .add_paragraph(item("Dig", 2, 0))
+        .add_paragraph(Paragraph::new().add_run(Run::new().add_text("and later")))
+        .add_paragraph(item("Sow", 2, 0));
+    let doc = TempDocx::new("lists", docx).load();
+
+    let shown = |item: &wodu::document::ListItem| {
+        let marker = item.marker.as_deref().unwrap_or("-");
+        let text = FormattedRun::final_text(&item.runs);
+        format!("{}{marker} {text}", "  ".repeat(item.level as usize))
+    };
+    let lists = doc.elements.iter().filter_map(|e| match e {
+        DocumentElement::List { items, .. } => Some(items.iter().map(shown).collect()),
+        _ => None,
+    });
+    let lists: Vec<Vec<String>> = lists.collect();
+    assert_eq!(
+        lists,
+        [
+            vec!["- Seeds", "  - Peas"],
+            vec!["1. Dig"],
+            // The count goes on after other text.
+            vec!["2. Sow"],
+        ]
+    );
+    assert!(format_as_markdown(&doc).contains("- Seeds\n  - Peas\n"));
+}

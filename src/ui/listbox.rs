@@ -185,14 +185,14 @@ impl ListBox {
         super::draw::clear(f, rect);
         let block = Block::default()
             .borders(Borders::TOP)
-            .border_style(Style::default().fg(Color::Cyan))
+            .border_style(crate::theme::accent())
             .title(format!(" {} ", frames.title));
         let inner = block.inner(rect);
         f.render_widget(block, rect);
 
         let prompt = Rect { height: 1, ..inner };
-        let cyan = Style::default().fg(Color::Cyan);
-        let dim = Style::default().fg(Color::DarkGray);
+        let cyan = crate::theme::accent();
+        let dim = crate::theme::muted();
         let (mark, hint) = if self.typing {
             ("> ", "")
         } else {

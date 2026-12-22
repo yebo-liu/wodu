@@ -183,7 +183,7 @@ pub fn current(anchors: impl Iterator<Item = Anchor>, t: TextPos) -> usize {
 }
 
 fn dim() -> Style {
-    Style::default().fg(Color::DarkGray)
+    crate::theme::muted()
 }
 
 /// What kind of mark `a` is, for a list that mixes them: its sign, its name
@@ -278,7 +278,7 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
             let mut head = Style::default().add_modifier(Modifier::BOLD);
             let mut body = Style::default();
             let mark = if c.done {
-                head = head.fg(Color::DarkGray);
+                head = head.patch(dim());
                 body = dim();
                 "✓"
             } else {
@@ -333,7 +333,7 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
             };
             out.push(Line::styled(
                 truncate(&shown, width),
-                Style::default().fg(Color::Cyan),
+                crate::theme::accent(),
             ));
             if let Some(item) = c.items.first() {
                 let more = match c.items.len() {
@@ -663,7 +663,7 @@ pub fn popup(doc: &Document, l: &DocLayout, anchors: &[Anchor]) -> Option<Popup>
                 } else {
                     c.text.clone()
                 };
-                lines.push(Line::styled(shown, bold.fg(Color::Cyan)));
+                lines.push(Line::styled(shown, bold.patch(crate::theme::accent())));
                 if c.items.is_empty() {
                     lines.push(Line::styled("No details stored with this citation", dim()));
                 }
@@ -688,10 +688,7 @@ pub fn popup(doc: &Document, l: &DocLayout, anchors: &[Anchor]) -> Option<Popup>
             AnchorKind::Link => {
                 kinds.push("Link");
                 lines.push(Line::styled("Link", bold));
-                lines.push(Line::styled(
-                    l.links[a.id].clone(),
-                    Style::default().fg(Color::Blue),
-                ));
+                lines.push(Line::styled(l.links[a.id].clone(), crate::theme::accent()));
             }
         }
     }
@@ -1319,14 +1316,14 @@ impl App {
         s.selected = selected;
 
         let border = if s.focused {
-            Style::default().fg(Color::Cyan)
+            crate::theme::accent()
         } else {
-            dim()
+            crate::theme::faint()
         };
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(border)
-            .title(" Review ");
+            .title(Span::styled(" Review ", crate::theme::title(s.focused)));
         let inner = block.inner(area);
         f.render_widget(block, area);
         if inner.height < 2 {
@@ -1372,7 +1369,7 @@ impl App {
         let tabs = Tabs::new(titles)
             .select(index)
             .style(dim())
-            .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED))
+            .highlight_style(crate::theme::accent().add_modifier(Modifier::BOLD))
             .divider("·")
             .padding("", "");
         f.render_widget(tabs, Rect { height: 1, ..inner });
@@ -1444,7 +1441,7 @@ impl App {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .border_style(Style::default().fg(Color::Cyan))
+                    .border_style(crate::theme::accent())
                     .title(p.title.clone()),
             );
         f.render_widget(widget, rect);

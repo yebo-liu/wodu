@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     Frame,
 };
@@ -436,7 +436,7 @@ pub(super) fn line(
     tag: &str,
     width: usize,
 ) -> Line<'static> {
-    let dim = Style::default().fg(Color::DarkGray);
+    let dim = crate::theme::muted();
     let mut spans = Vec::new();
     lit(&mut spans, &e.name, name, Style::default());
     let column = (width / 2).min(48);
@@ -462,16 +462,14 @@ pub(super) fn line(
         lit(&mut spans, &rest, &hits, dim);
     }
     if !tag.is_empty() {
-        spans.push(Span::styled(tag, Style::default().fg(Color::Cyan)));
+        spans.push(Span::styled(tag, crate::theme::accent()));
     }
     Line::from(spans)
 }
 
 /// `text` in `style`, the characters at `hits` (sorted) in bold yellow.
 pub(super) fn lit(spans: &mut Vec<Span<'static>>, text: &str, hits: &[usize], style: Style) {
-    let strong = Style::default()
-        .fg(Color::Yellow)
-        .add_modifier(Modifier::BOLD);
+    let strong = crate::theme::accent().add_modifier(Modifier::BOLD);
     let mut run = String::new();
     let mut run_hit = false;
     for (i, c) in text.chars().enumerate() {

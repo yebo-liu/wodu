@@ -357,7 +357,7 @@ wodu works without any settings. To change something, make a config file here:
 preset = "vim"          # "vim", "default" or "less"
 
 [display]
-max_width = 100         # cap the text column and centre it (0 = full width)
+max_width = 100         # widest text column, centred (default 100; 0 = the whole window)
 images = true           # show figures without passing --images
 scrolloff = 5           # lines kept visible above and below the cursor
 smooth_scroll = true    # animate page moves (about 100 ms; any key finishes it)
@@ -421,7 +421,7 @@ For single-key reading without a cursor, run `wodu config set keymap.preset defa
 
 </details>
 
-wodu asks the terminal whether its background is light or dark and picks its fills to suit. If it guesses wrong, set `background`, or press `Space r t`. Colours are on unless `NO_COLOR` is set.
+wodu asks the terminal whether its background is light or dark and picks its colours to suit: shades between the terminal's own text and background, and its blue for headings and links. If it guesses wrong, set `background`, or press `Space r t`. Colours are on unless `NO_COLOR` is set.
 
 ## Command line
 

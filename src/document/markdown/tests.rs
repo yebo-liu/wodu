@@ -58,7 +58,7 @@ fn headings_lists_and_rules() {
     assert_eq!(
         show("# Top\n\nText\n\n## Sub `code`\n\n- one\n- two\n  - deep\n- [ ] open\n- [x] done\n\n3. three\n4. four\n\n---\nend"),
         [
-            "■ Top", "", "Text", "", "  ▶ Sub code", "", "• one", "• two", "  • deep",
+            "Top", &"─".repeat(60), "", "Text", "", "", "Sub code", "", "• one", "• two", "  ◦ deep",
             "☐ open", "☑ done", "", "3. three", "4. four", "",
             &"─".repeat(60), "", "end",
         ]
@@ -87,24 +87,24 @@ fn callouts_and_quotes_have_bars() {
     assert_eq!(
         show("> [!warning] Take *care*\n> First\n>\n> - item\n>\n> > deeper\n\nafter"),
         [
-            "▌ ▾ Take care",
-            "▌ First",
-            "▌",
-            "▌ • item",
-            "▌",
-            "▌ │ deeper",
+            "▎ ▾ Take care",
+            "▎ First",
+            "▎",
+            "▎ • item",
+            "▎",
+            "▎ ▎ deeper",
             "",
             "after",
         ]
     );
-    assert_eq!(show("> [!tip]"), ["▌ Tip"]);
+    assert_eq!(show("> [!tip]"), ["▎ Tip"]);
     assert_eq!(
         show("> [!note]- Hidden\n> body\n\nafter"),
-        ["▌ ▸ Hidden  ⋯ 2 lines", "", "after"]
+        ["▎ ▸ Hidden  ⋯ 2 lines", "", "after"]
     );
     // A callout wraps inside its bar.
     let wrapped = drawn(&read("> one two three four five six"), 14);
-    assert_eq!(wrapped, ["│ one two", "│ three four", "│ five six"]);
+    assert_eq!(wrapped, ["▎ one two", "▎ three four", "▎ five six"]);
 }
 
 #[test]
@@ -125,11 +125,11 @@ fn code_and_tables_inside_other_things() {
             "",
             "• next",
             "",
-            "│ a   │ b",
-            "│ ────┼────",
-            "│ 1   │ 2",
-            "│",
-            "│ Not a section",
+            "▎ a   │ b",
+            "▎ ────┼────",
+            "▎ 1   │ 2",
+            "▎",
+            "▎ Not a section",
         ]
     );
     assert!(crate::document::generate_outline(&d).is_empty());
@@ -371,7 +371,7 @@ fn table_cells_keep_links_and_alignment() {
 fn html_people_write() {
     assert_eq!(
         show("<h1 align=\"center\">Title</h1>\n<p align=\"center\">\n  <b>Bold</b> words &amp; more\n</p>\n\n<!-- hidden -->\n\n%%\nhidden\n%%\n\nEnd %%gone%%"),
-        ["■ Title", "", "Bold words & more", "", "End"]
+        ["Title", &"─".repeat(60), "", "Bold words & more", "", "End"]
     );
     assert_eq!(
         show("<details>\n<summary>More</summary>\n\nInside **here**\n\n</details>\n\nAfter"),
@@ -387,7 +387,7 @@ fn files_as_they_come() {
     assert!(show("").len() <= 1);
     assert_eq!(
         show("\u{feff}# Top\r\n\r\none\r\ntwo\r\n"),
-        ["■ Top", "", "one", "two"]
+        ["Top", &"─".repeat(60), "", "one", "two"]
     );
     for odd in [
         "- ",
@@ -464,7 +464,7 @@ fn titles_and_notes_keep_their_links() {
     let full = super::super::view::with_notes(d.clone());
     let l = DocLayout::build(&full, 60, &LayoutOptions::default());
     let all: Vec<String> = l.lines.iter().map(line_text).collect();
-    assert_eq!(all[0], "■ See w @smith2020");
+    assert_eq!(all[0], "See w @smith2020");
     assert_eq!(
         l.links,
         ["https://x.org", "https://y.org", "https://doi.org/1"]
@@ -494,9 +494,9 @@ fn tabs_take_room() {
 fn html_titles_keep_their_spaces_and_text() {
     assert_eq!(
         show("<h1>My <b>Great</b> Tool</h1>\n\n<details open><summary>More <i>of</i> it</summary>\n\nx\n\n</details>"),
-        ["■ My Great Tool", "", "▾ More of it", "x"]
+        ["My Great Tool", &"─".repeat(60), "", "▾ More of it", "x"]
     );
-    assert_eq!(show("<h2>\nCut off\n\n</h2>\n\nText")[0], "  ▶ Cut off");
+    assert_eq!(show("<h2>\nCut off\n\n</h2>\n\nText")[0], "Cut off");
 }
 
 #[test]

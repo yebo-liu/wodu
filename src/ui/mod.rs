@@ -237,7 +237,10 @@ impl App {
             diagrams: config.display.diagrams(),
             relative_number: config.display.relative_number,
             background: crate::theme::background(config.display.background.as_deref()),
-            max_width: config.display.max_width.filter(|w| *w > 0),
+            max_width: match config.display.max_width {
+                None => Some(100),
+                Some(w) => (w > 0).then_some(w),
+            },
             full_width_from: None,
             smooth_scroll: config.display.smooth_scroll(),
             images: cli.images,

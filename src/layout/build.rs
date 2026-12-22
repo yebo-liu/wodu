@@ -1,5 +1,4 @@
-//! Element-by-element layout: each document element becomes blocks and lines
-//! with the same look the viewer has always had.
+//! Element-by-element layout: each document element becomes blocks and lines.
 
 #[path = "table.rs"]
 mod table;
@@ -20,8 +19,8 @@ use crate::document::{
 use crate::maths::{self, is_equation_line};
 use crate::mermaid;
 
-/// Before an equation.
-const MATHS: &str = "📐 ";
+/// Before an equation, which stands in from the text.
+const MATHS: &str = "    ";
 
 pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayout {
     let full = width.max(1);
@@ -48,11 +47,28 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
         if let Some(f) = fold.take_if(|f| index >= f.end) {
             b.hide(f);
         }
+        let after = index.checked_sub(1).map(|i| &doc.elements[i]);
+        let main = matches!(element, DocumentElement::Heading { level: ..=2, .. });
+        let below_heading = matches!(after, Some(DocumentElement::Heading { .. }));
+        let closed = b.out.blocks.last().is_some_and(|block| block.hidden);
+        if main && after.is_some() && !below_heading && !closed {
+            // More air above a main heading than below it.
+            b.blank();
+        }
         b.out.element_first_line.push(b.out.lines.len());
         let block = b.out.blocks.len();
         b.enter(doc, index);
         b.element(index, element);
         b.leave();
+        // A lesser heading stands right on its text.
+        let on_text = matches!(element, DocumentElement::Heading { level: 3.., .. })
+            && matches!(
+                doc.elements.get(index + 1),
+                Some(DocumentElement::Paragraph { .. } | DocumentElement::List { .. })
+            );
+        if matches!(element, DocumentElement::Heading { .. }) && !on_text {
+            b.blank();
+        }
         let folds = matches!(
             element,
             DocumentElement::Heading { .. } | DocumentElement::Fold { .. }
@@ -70,7 +86,7 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
                     blocks: b.out.blocks.len(),
                     headings: b.out.headings.len(),
                     figures: b.out.figures.len(),
-                    blank: matches!(element, DocumentElement::Fold { len: 1.., .. }),
+                    blank: on_text || matches!(element, DocumentElement::Fold { len: 1.., .. }),
                 });
             }
         }
@@ -217,7 +233,7 @@ impl Builder<'_> {
         }
         let unit = if removed == 1 { "line" } else { "lines" };
         let suffix = format!("  ⋯ {removed} {unit}");
-        let style = self.style(Color::DarkGray);
+        let style = self.muted();
         let width = self.full;
         if let Some(v) = self.out.lines.get_mut(heading.end.saturating_sub(1)) {
             append(v, &suffix, style, width);
@@ -262,8 +278,8 @@ impl Builder<'_> {
 
     fn frame(&self, frame: &Frame) -> (String, Style) {
         match frame {
-            Frame::Quote => ("│ ".into(), self.style(Color::DarkGray)),
-            Frame::Callout(kind) => ("▌ ".into(), self.style(callout_color(kind))),
+            Frame::Quote => ("▎ ".into(), self.faint()),
+            Frame::Callout(kind) => ("▎ ".into(), self.style(self.callout_color(kind))),
             Frame::Indent(n) => (" ".repeat(*n as usize), Style::default()),
         }
     }
@@ -274,6 +290,18 @@ impl Builder<'_> {
         } else {
             Style::default()
         }
+    }
+
+    fn accent(&self) -> Style {
+        self.style(self.opts.background.accent())
+    }
+
+    fn muted(&self) -> Style {
+        self.style(self.opts.background.muted())
+    }
+
+    fn faint(&self) -> Style {
+        self.style(self.opts.background.faint())
     }
 
     fn line(&self) -> LineBuilder {
@@ -356,7 +384,7 @@ impl Builder<'_> {
             DocumentElement::TextBox { lines } => self.text_box(index, lines),
             DocumentElement::PageBreak => {
                 let mut lb = self.line();
-                let style = self.style(Color::DarkGray);
+                let style = self.faint();
                 lb.push(&"─".repeat(self.width as usize), style, None);
                 self.push(lb, LineKind::Rule, None);
                 self.blank();
@@ -393,12 +421,12 @@ impl Builder<'_> {
         comments: &[usize],
         runs: Option<&Vec<FormattedRun>>,
     ) {
-        let (color, marker) = match level {
-            1 => (Color::Yellow, "■ "),
-            2 => (Color::Green, "  ▶ "),
-            _ => (Color::Cyan, "    ◦ "),
+        let style = match level {
+            1 | 2 => self.accent(),
+            3 => Style::default(),
+            _ => Style::default().add_modifier(Modifier::ITALIC),
         };
-        let style = self.style(color).add_modifier(Modifier::BOLD);
+        let style = style.add_modifier(Modifier::BOLD);
         let runs = runs.map(|runs| self.read(runs));
         let title = match (number, &runs) {
             (Some(n), _) => format!("{n} {text}"),
@@ -424,9 +452,13 @@ impl Builder<'_> {
             }
         }
         let gs = self.title_graphemes(block, &title, runs.as_deref(), style);
-        let rest = " ".repeat(marker.width());
-        self.wrapped(&gs, block, (marker, style), &rest);
+        self.wrapped(&gs, block, ("", style), "");
         self.end_block(block);
+        if level == 1 && !self.opts.folds.contains(&index) {
+            let mut lb = self.line();
+            lb.push(&"─".repeat(self.width as usize), self.faint(), None);
+            self.push(lb, LineKind::Rule, None);
+        }
         self.out.headings.push(HeadingRef {
             line,
             level,
@@ -434,7 +466,6 @@ impl Builder<'_> {
             element: index,
             block,
         });
-        self.blank();
     }
 
     /// A heading's or a fold's first line in `style`: its runs, where it has
@@ -597,7 +628,11 @@ impl Builder<'_> {
     }
 
     fn list(&mut self, index: usize, items: &[ListItem], ordered: bool) {
-        let bullet_style = self.style(Color::Cyan);
+        let bullet_style = self.muted();
+        // Long items read as paragraphs, so they get the air of paragraphs.
+        let widths = items.iter().map(|item| text_of(&item.runs).width());
+        let lines: usize = widths.map(|w| w.div_ceil(self.width as usize)).sum();
+        let apart = items.len() > 1 && lines * 2 >= items.len() * 5;
         let mut shown = 0;
         for item in items {
             self.page_mark(&item.runs);
@@ -608,9 +643,13 @@ impl Builder<'_> {
                 self.end_block(block);
                 continue;
             }
+            if apart && shown > 0 {
+                self.push(self.line(), LineKind::Blank, None);
+            }
             shown += 1;
             let nest = "  ".repeat(item.level as usize);
-            let bullet = format!("{nest}{}", item.bullet(shown, ordered, "• "));
+            let plain = ["• ", "◦ ", "▪ "][item.level as usize % 3];
+            let bullet = format!("{nest}{}", item.bullet(shown, ordered, plain));
             self.anchors(block, runs);
             let gs = graphemes(runs, self.color, self.opts.background);
             let rest = " ".repeat(bullet.width());
@@ -640,13 +679,12 @@ impl Builder<'_> {
     }
 
     fn figure(&mut self, index: usize, description: &str, extracted: bool) {
-        let caption_style = self.style(Color::Magenta);
+        let caption_style = self.muted().add_modifier(Modifier::ITALIC);
         let block = self.begin_block(index, BlockKind::Figure, description.to_string(), true);
         match self.opts.figure_rows.get(&index) {
             Some(&rows) if extracted && rows > 0 => {
                 self.picture(index, rows, block);
                 let mut lb = self.line();
-                lb.push("🖼️  ", caption_style, None);
                 lb.push(description, caption_style, Some(0));
                 self.push(lb, LineKind::Text, Some(block));
             }
@@ -657,9 +695,8 @@ impl Builder<'_> {
                     " [Image not extracted]"
                 };
                 let mut lb = self.line();
-                lb.push("🖼️  ", Style::default(), None);
-                lb.push(description, Style::default(), Some(0));
-                lb.push(status, Style::default(), None);
+                lb.push(description, caption_style, Some(0));
+                lb.push(status, self.muted(), None);
                 self.push(lb, LineKind::Text, Some(block));
             }
         }
@@ -749,7 +786,7 @@ impl Builder<'_> {
         let block = self.begin_block(index, kind, rows.join("\n"), true);
         self.out.blocks[block].equation = true;
         self.out.blocks[block].source = Some(source.to_string());
-        let icon = self.style(Color::Cyan);
+        let icon = Style::default();
         let style = self.style(self.opts.background.equation());
         let mut ch = 0;
         for (i, row) in drawing.rows.iter().enumerate() {
@@ -795,7 +832,7 @@ impl Builder<'_> {
         let block = self.begin_block(index, BlockKind::Equation, text.clone(), true);
         self.out.blocks[block].source = known.then(|| latex.to_string());
         let gs = self.title_graphemes(block, &text, known.then_some(&*runs), style);
-        let icon = self.style(Color::Cyan);
+        let icon = Style::default();
         self.wrapped(&gs, block, (MATHS, icon), &" ".repeat(MATHS.width()));
         self.end_block(block);
         self.blank();
@@ -807,7 +844,7 @@ impl Builder<'_> {
         let block = self.begin_block(index, BlockKind::Figure, CAPTION.to_string(), true);
         self.out.blocks[block].source = Some(source.to_string());
         self.picture(index, rows, block);
-        let dim = self.style(Color::DarkGray);
+        let dim = self.muted();
         let mut lb = self.line();
         lb.push(CAPTION, dim, Some(0));
         self.push(lb, LineKind::Text, Some(block));
@@ -819,8 +856,8 @@ impl Builder<'_> {
     fn diagram(&mut self, index: usize, rows: &[String], source: &str) {
         let block = self.begin_block(index, BlockKind::Code, rows.join("\n"), true);
         self.out.blocks[block].source = Some(source.to_string());
-        let dim = self.style(Color::DarkGray);
-        let bar = self.style(Color::Cyan);
+        let dim = self.muted();
+        let bar = self.accent();
         let mut ch = 0;
         for row in rows {
             let mut lb = self.line();
@@ -848,11 +885,7 @@ impl Builder<'_> {
         language: Option<&str>,
         tokens: &[(usize, Token)],
     ) {
-        let plain = match tokens.is_empty() {
-            true => self.style(Color::Green),
-            false => Style::default(),
-        };
-        let dim = self.style(Color::DarkGray);
+        let dim = self.muted();
         let mut note = "";
         if self.opts.diagrams && mermaid::is_mermaid(language) {
             if let Some(&rows) = self.opts.figure_rows.get(&index) {
@@ -866,10 +899,19 @@ impl Builder<'_> {
             }
         }
         let block = self.begin_block(index, BlockKind::Code, text.to_string(), true);
+        // With colour, code stands on a fill as wide as the text.
+        let width = self.width as usize;
+        let (fill, air) = match self.color && width > 12 {
+            true => (Style::default().bg(self.opts.background.fill()), " "),
+            false => (Style::default(), ""),
+        };
+        let dim = dim.patch(fill);
         if let Some(language) = language {
             let mut lb = self.line();
+            lb.push(air, fill, None);
             lb.push(language, dim, None);
             lb.push(note, dim, None);
+            self.fill(&mut lb, fill);
             self.push(lb, LineKind::Text, Some(block));
         }
         // The style of each character, from the stretches.
@@ -877,11 +919,12 @@ impl Builder<'_> {
             .iter()
             .flat_map(|&(n, token)| std::iter::repeat_n(token, n));
         const MORE: &str = "↪ ";
-        let width = self.width as usize;
+        let width = width - 2 * air.len();
         let room = width.saturating_sub(MORE.width()).max(1);
         let mut offset = 0;
         for line in text.split('\n') {
             let mut lb = self.line();
+            lb.push(air, fill, None);
             let mut used = 0;
             let mut limit = width;
             for g in line.graphemes(true) {
@@ -894,7 +937,9 @@ impl Builder<'_> {
                     g => (g, g.width()),
                 };
                 if used + wide > limit && used > 0 {
-                    let full = std::mem::replace(&mut lb, self.line());
+                    let mut full = std::mem::replace(&mut lb, self.line());
+                    self.fill(&mut full, fill);
+                    lb.push(air, fill, None);
                     self.push(full, LineKind::Text, Some(block));
                     if width > MORE.width() {
                         lb.push(MORE, dim, None);
@@ -902,16 +947,14 @@ impl Builder<'_> {
                     }
                     used = 0;
                 }
-                let style = match tokens.is_empty() {
-                    true => plain,
-                    false => self.token_style(token),
-                };
+                let style = fill.patch(self.token_style(token));
                 for part in g.split_inclusive(' ') {
                     lb.push_grapheme(part, style, Some(offset));
                 }
                 used += wide;
                 offset += n;
             }
+            self.fill(&mut lb, fill);
             self.push(lb, LineKind::Text, Some(block));
             styles.next();
             offset += 1;
@@ -920,17 +963,37 @@ impl Builder<'_> {
         self.blank();
     }
 
+    /// The rest of a line of code in `fill`, when that is a colour.
+    fn fill(&self, lb: &mut LineBuilder, fill: Style) {
+        if fill.bg.is_some() {
+            lb.pad_to(self.width, fill);
+        }
+    }
+
     /// Code in the terminal's own colours, which suit its background.
     fn token_style(&self, token: Token) -> Style {
         match token {
             Token::Plain => Style::default(),
-            Token::Comment => self.style(Color::DarkGray).add_modifier(Modifier::ITALIC),
+            Token::Comment => self.muted().add_modifier(Modifier::ITALIC),
             Token::String => self.style(Color::Green),
             Token::Number => self.style(Color::Cyan),
             Token::Keyword => self.style(Color::Magenta),
             Token::Function => self.style(Color::Blue),
             Token::Type => self.style(Color::Yellow),
             Token::Name => self.style(Color::Red),
+        }
+    }
+
+    /// The colour of a callout's bar and title, as Obsidian groups its kinds.
+    fn callout_color(&self, kind: &str) -> Color {
+        match kind.to_lowercase().as_str() {
+            "tip" | "hint" | "important" | "abstract" | "summary" | "tldr" => Color::Cyan,
+            "success" | "check" | "done" => Color::Green,
+            "question" | "help" | "faq" | "warning" | "caution" | "attention" => Color::Yellow,
+            "failure" | "fail" | "missing" | "danger" | "error" | "bug" => Color::Red,
+            "example" => Color::Magenta,
+            "quote" | "cite" | "properties" => self.opts.background.muted(),
+            _ => self.opts.background.accent(),
         }
     }
 
@@ -942,7 +1005,9 @@ impl Builder<'_> {
             (_, true) => "▸ ",
             (_, false) => "▾ ",
         };
-        let style = self.style(callout_color(kind)).add_modifier(Modifier::BOLD);
+        let style = self
+            .style(self.callout_color(kind))
+            .add_modifier(Modifier::BOLD);
         let runs = self.titles.get(&index).map(|runs| self.read(runs));
         let title = match &runs {
             Some(runs) => text_of(runs),
@@ -958,7 +1023,7 @@ impl Builder<'_> {
     }
 
     fn text_box(&mut self, index: usize, lines: &[String]) {
-        let border = self.style(Color::Cyan);
+        let border = self.faint();
         let block = self.begin_block(index, BlockKind::TextBox, lines.join("\n"), true);
         let inner = (self.width as usize).saturating_sub(4);
         let bar = "─".repeat((self.width as usize).saturating_sub(2));
@@ -972,7 +1037,7 @@ impl Builder<'_> {
             let (shown, _) = truncate_to_width(line, inner);
             let mut lb = self.line();
             lb.push("│ ", border, None);
-            lb.push(shown, border, Some(offset));
+            lb.push(shown, Style::default(), Some(offset));
             lb.pad_to((inner + 2) as u16, border);
             lb.push(" │", border, None);
             self.push(lb, LineKind::Text, Some(block));
@@ -1014,19 +1079,6 @@ fn frame_line(v: &mut VLine, frames: &[(String, Style)]) {
     v.spans.splice(0..0, spans);
     for cell in &mut v.cells {
         cell.col += width as u16;
-    }
-}
-
-/// The colour of a callout's bar and title, as Obsidian groups its kinds.
-fn callout_color(kind: &str) -> Color {
-    match kind.to_lowercase().as_str() {
-        "tip" | "hint" | "important" | "abstract" | "summary" | "tldr" => Color::Cyan,
-        "success" | "check" | "done" => Color::Green,
-        "question" | "help" | "faq" | "warning" | "caution" | "attention" => Color::Yellow,
-        "failure" | "fail" | "missing" | "danger" | "error" | "bug" => Color::Red,
-        "example" => Color::Magenta,
-        "quote" | "cite" | "properties" => Color::DarkGray,
-        _ => Color::Blue,
     }
 }
 
@@ -1167,8 +1219,8 @@ mod anchor_tests {
         ]);
         let l = DocLayout::build(&d, 40, &opts());
         let lines = shown(&l);
-        assert_eq!(lines[..3], ["        a", "📐 x = ───", "        b"]);
-        assert_eq!(lines[5], "📐 x = ───    (1)");
+        assert_eq!(lines[..3], ["         a", "    x = ───", "         b"]);
+        assert_eq!(lines[5], "    x = ───    (1)");
         for (block, source) in [(0, latex.to_string()), (1, format!("\t${latex}$\t(1)"))] {
             let b = &l.blocks[block];
             assert!(b.equation);
@@ -1186,7 +1238,7 @@ mod anchor_tests {
         }
         // Too narrow to draw: in symbols, then on more lines.
         let l = DocLayout::build(&d, 9, &opts());
-        assert_eq!(shown(&l)[..2], ["📐 x =", "   a/b"]);
+        assert_eq!(shown(&l)[..2], ["    x =", "    a/b"]);
     }
 
     #[test]

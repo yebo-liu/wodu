@@ -919,7 +919,7 @@ fn the_outline_stands_beside_the_text() {
     let mut s = Screen::with(vec![sections()]);
     s.keys("o");
     let row = s.rows()[1].clone();
-    assert!(row.contains("Part 0") && s.rows()[0].contains("■ Part 0"));
+    assert!(row.contains("Part 0") && s.rows()[1].contains("Part 0"));
     assert!(s.text().contains("text 0.1") && s.text().contains(" OUTLINE "));
     // Choose a heading: the text goes there and has the keys; the outline
     // stays, on the heading being read.
@@ -939,19 +939,19 @@ fn the_outline_stands_beside_the_text() {
     assert!(!s.app.outline_focused());
     s.keys(" eo");
     assert!(!s.text().contains("Outline"), "{}", s.text());
-    assert_eq!(s.app.tab.layout.width, 79);
+    assert_eq!(s.app.tab.layout.width, 76);
 }
 
 #[test]
 fn l_shows_a_heading_and_stays_in_the_outline() {
     let mut s = Screen::with(vec![sections()]);
     s.keys("ojjjl");
-    assert!(s.text().contains("▶ Detail 1"), "{}", s.text());
+    assert!(s.text().contains("  Detail 1"), "{}", s.text());
     assert!(s.app.outline_focused() && s.text().contains(" OUTLINE "));
     // On to the next one from there.
     s.keys("jl");
     assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 4);
-    assert!(s.text().contains("■ Part 2"), "{}", s.text());
+    assert!(s.text().contains("more 1.19"), "{}", s.text());
     assert!(s.app.outline_focused());
     // With no room for both, the text takes its place as with Enter.
     let mut s = Screen::sized(50, 12);

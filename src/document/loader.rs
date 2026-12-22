@@ -13,7 +13,7 @@ use super::models::*;
 // Import I/O functions
 use super::io::validate_docx_file;
 // Import cleanup functions
-use super::cleanup::{clean_word_list_markers, estimate_page_count};
+use super::cleanup::estimate_page_count;
 // Import numbering management
 use super::parsing::numbering::{
     analyze_heading_structure, HeadingInfo, HeadingNumberTracker, NumberingResolver,
@@ -133,12 +133,8 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
 
     let elements = state.elements;
 
-    // Post-process to group consecutive list items (only for text-based lists)
-    // Word numbering-based lists are already properly formatted
+    // Lists typed as text; Word's own are lists already.
     let elements = group_list_items(elements);
-
-    // Clean up Word list markers
-    let elements = clean_word_list_markers(elements);
 
     let metadata = build_metadata(file_path, file_size, state.word_count);
 
@@ -455,52 +451,36 @@ fn push_paragraph_element(
     }
 }
 
-/// Push a Word automatic-numbering list item, formatted with the appropriate
-/// indentation and bullet/number prefix (via `__WORD_LIST__`, cleaned up later
-/// by `clean_word_list_markers`).
+/// Push an item of one of Word's own lists, onto the list before it when
+/// nothing stands between them.
 fn push_word_list_item(
-    formatted_runs: Vec<FormattedRun>,
+    runs: Vec<FormattedRun>,
     list_info: ListInfo,
     numbering_resolver: &mut NumberingResolver,
     elements: &mut Vec<DocumentElement>,
 ) {
-    let indent = "  ".repeat(list_info.level as usize);
-    let prefix = if let Some(num_id) = list_info.num_id {
-        if numbering_resolver.is_ordered(num_id, list_info.level) {
-            numbering_resolver.generate_number(num_id, list_info.level)
-        } else {
-            "* ".to_string()
-        }
-    } else {
-        "* ".to_string()
+    let level = list_info.level;
+    let number = list_info
+        .num_id
+        .filter(|id| numbering_resolver.is_ordered(*id, level))
+        .map(|id| numbering_resolver.generate_number(id, level));
+    let numbered = number.is_some();
+    let item = ListItem {
+        runs,
+        level,
+        // As Word counts it: a list may go on after other text.
+        marker: number.map(|n| n.trim_end().to_string()),
     };
-
-    // For list items, preserve individual run formatting by creating separate prefix run
-    // This maintains formatting fidelity while keeping bullets/numbers unformatted
-    if !formatted_runs.is_empty() {
-        // Create a prefix run with default formatting (no color, bold, etc.)
-        let prefix_text = format!("__WORD_LIST__{indent}{prefix}");
-        let prefix_run = FormattedRun {
-            text: prefix_text,
-            formatting: TextFormatting::default(),
-            ..Default::default()
-        };
-
-        // Insert prefix run at the beginning, preserving text formatting
-        let mut updated_runs = vec![prefix_run];
-        updated_runs.extend(formatted_runs);
-
-        elements.push(DocumentElement::Paragraph { runs: updated_runs });
-    } else {
-        // Fallback for empty runs
-        let list_text = format!("__WORD_LIST__{indent}{prefix}");
-        elements.push(DocumentElement::Paragraph {
-            runs: vec![FormattedRun {
-                text: list_text,
-                formatting: TextFormatting::default(),
-                ..Default::default()
-            }],
-        });
+    match elements.last_mut() {
+        Some(DocumentElement::List { items, ordered }) => {
+            items.push(item);
+            // An item without a marker of its own would get a number.
+            *ordered &= numbered;
+        }
+        _ => elements.push(DocumentElement::List {
+            items: vec![item],
+            ordered: numbered,
+        }),
     }
 }
 

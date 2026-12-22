@@ -862,13 +862,13 @@ mod tests {
 
     #[test]
     fn motions_from_decoration_and_blank_lines() {
-        let l = lay(vec![heading(1, "Intro", Some("1")), para("next")], 40);
-        assert_eq!(line_text(&l.lines[0]), "■ 1 Intro");
-        // From the heading marker: the nearest drawn char may be landed on.
+        let l = lay(vec![list(&["a point"], false), para("next")], 40);
+        assert_eq!(line_text(&l.lines[0]), "• a point");
+        // From the bullet: the nearest drawn char may be landed on.
         assert_eq!(word_fwd(&l, p(0, 0), false, 1), p(0, 2));
         assert_eq!(word_fwd(&l, p(0, 2), false, 1), p(0, 4));
         assert_eq!(word_end(&l, p(0, 0), false, 1), p(0, 2));
-        // From the blank line after the heading.
+        // From the blank line after the list.
         assert_eq!(word_fwd(&l, p(1, 0), false, 1), p(2, 0));
         assert_eq!(word_back(&l, p(1, 0), false, 1), p(0, 4));
         assert_eq!(word_end_back(&l, p(1, 0), false, 1), p(0, 8));
@@ -1050,14 +1050,14 @@ mod tests {
             ],
             40,
         );
-        assert_eq!(l.headings[1].line, 4);
-        assert_eq!(section_fwd(&l, p(0, 0), 1), p(4, 0));
-        assert_eq!(section_fwd(&l, p(2, 3), 1), p(4, 0));
-        assert_eq!(section_fwd(&l, p(4, 0), 1), p(6, 0));
-        assert_eq!(section_fwd(&l, p(0, 0), 2), p(6, 0));
-        assert_eq!(section_back(&l, p(6, 0), 1), p(4, 0));
-        assert_eq!(section_back(&l, p(4, 5), 1), p(0, 0));
-        assert_eq!(section_back(&l, p(6, 0), 2), p(0, 0));
+        assert_eq!(l.headings[1].line, 6);
+        assert_eq!(section_fwd(&l, p(0, 0), 1), p(6, 0));
+        assert_eq!(section_fwd(&l, p(3, 3), 1), p(6, 0));
+        assert_eq!(section_fwd(&l, p(6, 0), 1), p(8, 0));
+        assert_eq!(section_fwd(&l, p(0, 0), 2), p(8, 0));
+        assert_eq!(section_back(&l, p(8, 0), 1), p(6, 0));
+        assert_eq!(section_back(&l, p(6, 5), 1), p(0, 0));
+        assert_eq!(section_back(&l, p(8, 0), 2), p(0, 0));
         assert_eq!(section_back(&l, p(0, 0), 1), p(0, 0));
     }
 

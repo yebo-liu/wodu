@@ -125,7 +125,7 @@ impl Builder<'_> {
         }
         let mut first_block = true;
         if let Some(title) = &table.metadata.title {
-            let style = self.style(Color::Cyan).add_modifier(Modifier::BOLD);
+            let style = Style::default().add_modifier(Modifier::BOLD);
             let block = self.begin_block(index, BlockKind::Caption, title.clone(), true);
             let gs = plain_graphemes(title, style);
             self.wrapped(&gs, block, ("", style), "");
@@ -281,7 +281,7 @@ impl Builder<'_> {
                 self.row_in_columns(index, &row, widths, (GAP, true), first_block);
                 first_block = false;
             }
-            self.rule(widths, Style::default());
+            self.rule(widths, self.faint());
         }
         let rows: Vec<Row> = table.rows[second..]
             .iter()
@@ -303,7 +303,7 @@ impl Builder<'_> {
         let lines = self.out.lines.split_off(first);
         let blocks = self.out.blocks.len() - rows.len();
         let mut lines = lines.into_iter();
-        let dim = self.style(Color::DarkGray);
+        let dim = self.faint();
         for i in 0..rows.len() {
             if i > 0 {
                 self.rule(widths, dim);
@@ -395,7 +395,7 @@ impl Builder<'_> {
             x += widths[c] + gap.width();
         }
         let height = heights.into_iter().max().unwrap_or(1);
-        let dim = self.style(Color::DarkGray);
+        let dim = self.muted();
         for r in 0..height {
             let mut lb = self.line();
             let mut x = 0;
@@ -428,7 +428,7 @@ impl Builder<'_> {
                 x += w;
                 lb.pad_to(x as u16, Style::default());
                 if next < widths.len() {
-                    lb.push(gap, dim, None);
+                    lb.push(gap, self.faint(), None);
                     x += gap.width();
                 }
             }
@@ -441,12 +441,7 @@ impl Builder<'_> {
     }
 
     fn header_style(&self, style: Style) -> Style {
-        let style = style.add_modifier(Modifier::BOLD);
-        if self.color && style.fg.is_none() {
-            style.fg(Color::Yellow)
-        } else {
-            style
-        }
+        style.add_modifier(Modifier::BOLD)
     }
 
     /// Each row by itself, with a rule between rows: as `Header: value`
@@ -503,7 +498,7 @@ impl Builder<'_> {
             }
         }
         let width = self.width as usize;
-        let dim = self.style(Color::DarkGray);
+        let dim = self.muted();
         let short = natural.iter().all(|w| *w <= SHORT && *w * 3 <= width)
             && natural.len() >= MANY
             && !names.is_empty()
@@ -524,7 +519,7 @@ impl Builder<'_> {
         for (n, cells) in rows.into_iter().enumerate() {
             if n > 0 && !of_pictures {
                 let mut lb = self.line();
-                lb.push(&"─".repeat(width), dim, None);
+                lb.push(&"─".repeat(width), self.faint(), None);
                 self.push(lb, LineKind::Rule, None);
             }
             let row = self.row(cells, &mut nth, of_pictures);
@@ -609,7 +604,7 @@ impl Builder<'_> {
     ) {
         let width = self.width as usize;
         let head = self.header_style(Style::default());
-        let dim = self.style(Color::DarkGray);
+        let dim = self.muted();
         let widest = natural.iter().copied().max().unwrap_or(0);
         let label = groups.iter().map(|g| g.2.width()).max().unwrap_or(0);
         // The names of groups stand before their columns, or over them.
@@ -692,7 +687,7 @@ impl Builder<'_> {
             for _ in 0..shown.rows() {
                 let mut lb = self.line();
                 if matches!(shown, Shown::Named) {
-                    lb.push(PICTURE, self.style(Color::DarkGray), None);
+                    lb.push(PICTURE, self.muted(), None);
                 }
                 self.push(lb, LineKind::Text, Some(block));
             }

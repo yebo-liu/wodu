@@ -141,7 +141,7 @@ mod tests {
     use super::*;
     use crate::layout::test_util::*;
 
-    /// 0 "front", 2 "■ A", 4 "intro", 6 "  ▶ A.1", 8 "body", 10 "■ B".
+    /// 0 "front", 3 "A", 6 "intro", 9 "A.1", 11 "body", 14 "B".
     fn layout() -> DocLayout {
         let d = doc(vec![
             para("front"),
@@ -157,23 +157,16 @@ mod tests {
     #[test]
     fn section_at_finds_the_innermost_section() {
         let l = layout();
-        let at: Vec<Option<usize>> = (0..=10).map(|line| section_at(&l, line)).collect();
-        assert_eq!(
-            at,
-            vec![
-                None,
-                None,
-                Some(0),
-                Some(0),
-                Some(0),
-                Some(0),
-                Some(1),
-                Some(1),
-                Some(1),
-                Some(1),
-                Some(2)
-            ]
-        );
+        // Air above a heading belongs to what comes before it.
+        for line in 0..=14 {
+            let section = match line {
+                0..3 => None,
+                3..9 => Some(0),
+                9..14 => Some(1),
+                _ => Some(2),
+            };
+            assert_eq!(section_at(&l, line), section, "line {line}");
+        }
         assert_eq!(section_at(&DocLayout::default(), 0), None);
     }
 

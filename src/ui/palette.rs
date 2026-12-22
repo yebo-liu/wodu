@@ -3,7 +3,6 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Frame,
@@ -135,7 +134,7 @@ impl Palette {
     }
 
     fn line(&self, row: Row, text: &str, width: usize, keys: bool) -> Line<'static> {
-        let dim = Style::default().fg(Color::DarkGray);
+        let dim = crate::theme::muted();
         let Row::Entry(i) = row else {
             let typed = Span::raw(format!(":{}", text.trim()));
             return Line::from(vec![typed, Span::styled("  as typed", dim)]);
@@ -174,10 +173,10 @@ impl App {
             ..area
         };
         super::draw::clear(f, rect);
-        let dim = Style::default().fg(Color::DarkGray);
+        let dim = crate::theme::muted();
         let block = Block::default()
             .borders(Borders::TOP)
-            .border_style(Style::default().fg(Color::Cyan))
+            .border_style(crate::theme::accent())
             .title(" Commands: type what you want to do ");
         let inner = block.inner(rect);
         f.render_widget(block, rect);

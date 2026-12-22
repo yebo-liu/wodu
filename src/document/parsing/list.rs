@@ -13,10 +13,6 @@ pub(crate) fn is_likely_list_item(text: &str) -> bool {
 /// `a.`. `None` when the paragraph is no list item.
 fn typed_marker(text: &str) -> Option<&str> {
     let text = text.trim();
-    // Items of Word's own lists are ready.
-    if text.starts_with("__WORD_LIST__") {
-        return None;
-    }
     let marker = |len: usize| (&text[..len], &text[len..]);
 
     if let Some(first) = text.chars().next().filter(|c| "•-*".contains(*c)) {
@@ -210,13 +206,6 @@ mod tests {
         // Short text after "N." reads as a heading ("1. Introduction"), not a
         // list item - the >20-char threshold is what distinguishes them.
         assert!(!is_likely_list_item("1. Introduction"));
-    }
-
-    #[test]
-    fn is_likely_list_item_skips_already_processed_word_lists() {
-        assert!(!is_likely_list_item(
-            "__WORD_LIST__1. Already handled elsewhere"
-        ));
     }
 
     #[test]
