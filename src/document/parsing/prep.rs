@@ -13,8 +13,13 @@
 //! | `<w:endnoteReference w:id="N"/>` | `<w:t>⟨EN⟩</w:t>` |
 //! | `w:delInstrText` | `w:instrText` |
 //! | `w:moveFrom` / `w:moveTo` | `w:del` / `w:ins` |
+//! | `<w:noBreakHyphen/>`, `<w:cr/>` | `<w:t>-</w:t>`, `<w:br/>` |
 //! | `<w:lastRenderedPageBreak/>` (where Word last started a page) | `<w:t>⟨P0⟩</w:t>` |
 //! | `<m:oMath>` (or each one in an `<m:oMathPara>`) | `<w:r><w:t>⟨Qn⟩</w:t></w:r>`, in a `w:del` or `w:ins` when all its text is deleted or inserted |
+//! | `<w:sdt>` (a form field, a cover page) | what is in it: docx-rs reads its text in few places |
+//! | `<w:sdt>` holding Word's table of contents | nothing: the outline has the headings |
+//! | `<w:drawing>` with several text boxes or pictures (a group) | a drawing for each picture, then one with the text of all the boxes: docx-rs keeps one of them |
+//! | `<w:pict>` with text boxes | the same without them, then a drawing with their text |
 //!
 //! `⟨` is [`MARK_OPEN`] and `⟩` is [`MARK_CLOSE`].
 
@@ -294,12 +299,24 @@ fn rewrite_at(
         let slash = if closing { "/" } else { "" };
         return Some((name_end, format!("<{slash}{renamed}")));
     }
+    if matches!(name, "w:sdt" | "w:sdtContent") {
+        let end = if !closing && is_contents_table(xml, start, name) {
+            element_end(xml, start, name)?
+        } else {
+            tag_end(xml, start)?
+        };
+        return Some((end, String::new()));
+    }
     if closing {
         return None;
     }
     match name {
+        "w:sdtPr" | "w:sdtEndPr" => Some((element_end(xml, start, name)?, String::new())),
+        "w:drawing" | "w:pict" => rewrite_shapes(xml, start, name, field_data, math),
         "w:fldChar" => rewrite_field_begin(xml, start, field_data),
         "m:oMathPara" | "m:oMath" => rewrite_math(xml, start, name, math),
+        "w:noBreakHyphen" => Some((element_end(xml, start, name)?, "<w:t>-</w:t>".into())),
+        "w:cr" => Some((element_end(xml, start, name)?, "<w:br/>".into())),
         "w:lastRenderedPageBreak" => {
             let open_end = tag_end(xml, start)?;
             let tag = &xml[start..open_end];
@@ -328,6 +345,126 @@ fn rewrite_at(
             Some((end, format!("<w:t>{}</w:t>", marker_text(marker))))
         }
         _ => None,
+    }
+}
+
+/// Whether the `w:sdt` at `start` holds the table of contents Word makes.
+fn is_contents_table(xml: &str, start: usize, name: &str) -> bool {
+    if name != "w:sdt" {
+        return false;
+    }
+    // The properties come first in a w:sdt, before its content.
+    let rest = &xml[start..];
+    let properties = &rest[..rest.find("<w:sdtContent").unwrap_or(rest.len())];
+    find_tag(properties, "w:docPartGallery")
+        .and_then(|at| attr(&properties[at..], "w:val"))
+        .is_some_and(|gallery| gallery == "Table of Contents")
+}
+
+/// docx-rs keeps one text box or picture of a `w:drawing`, and no text box of
+/// a `w:pict`. Each picture gets a drawing of its own, and the text boxes
+/// share one, so that the labels of a figure stay together.
+fn rewrite_shapes(
+    xml: &str,
+    start: usize,
+    name: &str,
+    field_data: &mut Vec<String>,
+    math: &mut Vec<Math>,
+) -> Option<(usize, String)> {
+    let end = element_end(xml, start, name)?;
+    let element = &xml[start..end];
+    let boxes = elements(element, "w:txbxContent");
+    let mut out = String::new();
+    if name == "w:pict" {
+        if boxes.is_empty() {
+            return None;
+        }
+        let mut from = 0;
+        for text_box in &boxes {
+            out.push_str(&element[from..text_box.start]);
+            from = text_box.end;
+        }
+        out.push_str(&element[from..]);
+    } else {
+        let pictures = elements(element, "pic:pic");
+        if boxes.len() + pictures.len() < 2 {
+            return None;
+        }
+        // The names a picture uses may be declared on what is around it.
+        let around = &element[..pictures.first().map_or(0, |p| p.start)];
+        let mut declared: Vec<&str> = Vec::new();
+        for piece in around.split("xmlns:").skip(1) {
+            let mut quotes = piece.match_indices('"').map(|(i, _)| i);
+            if let (Some(_), Some(close)) = (quotes.next(), quotes.next()) {
+                let prefix = |d: &str| d.split('=').next().map(str::to_string);
+                let declaration = &piece[..=close];
+                declared.retain(|d| prefix(d) != prefix(declaration));
+                declared.push(declaration);
+            }
+        }
+        let declared: String = declared.iter().map(|d| format!(" xmlns:{d}")).collect();
+        for picture in pictures {
+            out.push_str(&format!(
+                "<w:drawing{declared}>{}</w:drawing>",
+                &element[picture]
+            ));
+        }
+    }
+    if !boxes.is_empty() {
+        out.push_str("<w:drawing><wps:txbx xmlns:wps=\"");
+        out.push_str("http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">");
+        out.push_str("<w:txbxContent>");
+        for text_box in boxes {
+            let content = &element[text_box];
+            let inner = &content[tag_end(content, 0)?..];
+            let inner = inner.strip_suffix("</w:txbxContent>").unwrap_or("");
+            match rewrite_document_xml_with(inner, field_data, math) {
+                Some(rewritten) => out.push_str(&rewritten),
+                None => out.push_str(inner),
+            }
+        }
+        out.push_str("</w:txbxContent></wps:txbx></w:drawing>");
+    }
+    Some((end, out))
+}
+
+/// The elements called `name` in `xml` that are not in another of that name.
+fn elements(xml: &str, name: &str) -> Vec<std::ops::Range<usize>> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = find_tag(&xml[from..], name).map(|at| from + at) {
+        let Some(end) = element_end(xml, start, name) else {
+            break;
+        };
+        found.push(start..end);
+        from = end;
+    }
+    found
+}
+
+/// The position just after the element called `name` that starts at `start`,
+/// which may hold others of that name.
+fn element_end(xml: &str, start: usize, name: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut pos = start;
+    loop {
+        let at = pos + xml[pos..].find('<')?;
+        pos = at + 1;
+        let Some((closing, found)) = tag_name(xml, at) else {
+            continue;
+        };
+        if found != name {
+            continue;
+        }
+        pos = tag_end(xml, at)?;
+        if closing {
+            depth = depth.checked_sub(1)?;
+        } else if !xml[at..pos].ends_with("/>") {
+            depth += 1;
+        }
+        if depth == 0 {
+            return Some(pos);
+        }
     }
 }
 
@@ -615,14 +752,22 @@ pub fn read_notes(xml: &str, tag: &str) -> HashMap<i64, String> {
                 b"w:r" => run_depth += 1,
                 b"w:t" => in_text = true,
                 b"w:del" | b"w:moveFrom" | b"mc:Fallback" => hidden_depth += 1,
-                b"w:tab" => push_space(&mut paragraphs, run_depth, hidden_depth),
+                b"w:tab" => push_char(&mut paragraphs, run_depth, hidden_depth, ' '),
                 _ => {}
             },
-            Event::Empty(e) => {
-                if let b"w:tab" | b"w:br" | b"w:cr" = e.name().as_ref() {
-                    push_space(&mut paragraphs, run_depth, hidden_depth);
+            Event::Empty(e) => match e.name().as_ref() {
+                b"w:tab" | b"w:br" | b"w:cr" => {
+                    push_char(&mut paragraphs, run_depth, hidden_depth, ' ')
                 }
-            }
+                b"w:noBreakHyphen" => push_char(&mut paragraphs, run_depth, hidden_depth, '-'),
+                b"w:sym" => {
+                    let font = attribute(&e, b"w:font").unwrap_or_default();
+                    let code = attribute(&e, b"w:char").unwrap_or_default();
+                    let symbol = super::symbols::symbol(&font, &code);
+                    push_char(&mut paragraphs, run_depth, hidden_depth, symbol);
+                }
+                _ => {}
+            },
             Event::End(e) => match e.name().as_ref() {
                 n if n == note_name => {
                     if let Some((id, done)) = note.take() {
@@ -673,10 +818,10 @@ fn note_id(e: &BytesStart) -> Option<i64> {
     attribute(e, b"w:id")?.trim().parse().ok()
 }
 
-fn push_space(paragraphs: &mut [String], run_depth: usize, hidden_depth: usize) {
+fn push_char(paragraphs: &mut [String], run_depth: usize, hidden_depth: usize, c: char) {
     if run_depth > 0 && hidden_depth == 0 {
         if let Some(paragraph) = paragraphs.last_mut() {
-            paragraph.push(' ');
+            paragraph.push(c);
         }
     }
 }
@@ -1261,6 +1406,211 @@ mod tests {
         }
     }
 
+    /// What a document with `body` shows, a line for each element or row.
+    fn shown(name: &str, body: &str) -> Vec<String> {
+        use crate::document::DocumentElement as E;
+        let dir = std::env::temp_dir().join(format!("wodu-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.docx");
+        std::fs::write(&path, package(body, &[])).unwrap();
+        let doc = crate::document::load_document(&path, Default::default());
+        std::fs::remove_dir_all(&dir).ok();
+        let row = |cells: &[crate::document::TableCell]| {
+            let cells: Vec<&str> = cells.iter().map(|c| c.content.as_str()).collect();
+            cells.join(" / ")
+        };
+        let mut lines = Vec::new();
+        for element in &doc.unwrap().elements {
+            match element {
+                E::Table { table } => {
+                    lines.push(row(&table.headers));
+                    lines.extend(table.rows.iter().map(|r| row(r)));
+                }
+                E::Paragraph { runs } => lines.push(runs.iter().map(|r| r.text.as_str()).collect()),
+                E::Equation { latex, .. } => lines.push(format!("eq {latex}")),
+                E::TextBox { lines: text } => lines.push(format!("box {}", text.join(", "))),
+                other => lines.push(format!("{other:?}")),
+            }
+        }
+        lines
+    }
+
+    fn p(text: &str) -> String {
+        format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+    }
+
+    fn sdt(properties: &str, content: &str) -> String {
+        format!("<w:sdt><w:sdtPr><w:id w:val=\"7\"/>{properties}</w:sdtPr><w:sdtEndPr/><w:sdtContent>{content}</w:sdtContent></w:sdt>")
+    }
+
+    fn table(rows: &[&[&str]]) -> String {
+        let mut out = String::from("<w:tbl>");
+        for row in rows {
+            out.push_str("<w:tr>");
+            for cell in *row {
+                out.push_str(&format!("<w:tc>{cell}</w:tc>"));
+            }
+            out.push_str("</w:tr>");
+        }
+        out + "</w:tbl>"
+    }
+
+    #[test]
+    fn form_fields_show_their_text_wherever_they_stand() {
+        let cover = r#"<w:docPartObj><w:docPartGallery w:val="Cover Pages"/></w:docPartObj>"#;
+        let contents =
+            r#"<w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj>"#;
+        let in_line = sdt("", "<w:r><w:t>Tuesday</w:t></w:r>");
+        let nested = sdt("", &sdt("", &p("Gardening club")));
+        let cell = sdt("", &format!("<w:tc>{}</w:tc>", p("12 plots")));
+        let body = [
+            sdt(cover, &p("Annual report of the club")),
+            sdt(
+                contents,
+                &format!("{}{}", sdt("", &p("Contents")), p("Plots 3")),
+            ),
+            format!("<w:p><w:r><w:t>We always meet at the shed on </w:t></w:r>{in_line}<w:r><w:t>, after lunch.</w:t></w:r></w:p>"),
+            format!(
+                "<w:tbl><w:tr><w:tc>{}</w:tc><w:tc>{nested}</w:tc></w:tr>\
+                 <w:tr><w:tc>{}</w:tc>{cell}</w:tr></w:tbl>",
+                p("Name"),
+                p("Size")
+            ),
+        ]
+        .concat();
+        assert_eq!(
+            shown("fields", &body),
+            vec![
+                "Annual report of the club",
+                "We always meet at the shed on Tuesday, after lunch.",
+                "Name / Gardening club",
+                "Size / 12 plots",
+            ]
+        );
+    }
+
+    #[test]
+    fn symbols_and_special_hyphens_are_kept() {
+        let body = concat!(
+            "<w:p><w:r><w:t>It was </w:t><w:noBreakHyphen/><w:t>5</w:t>",
+            r#"<w:sym w:font="Symbol" w:char="F0B0"/><w:t>C </w:t>"#,
+            r#"<w:sym w:font="Symbol" w:char="F0B1"/><w:t> 2 there, with </w:t></w:r>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr><w:t>a</w:t></w:r>"#,
+            "<w:r><w:t> at its lowest.</w:t></w:r></w:p>",
+        );
+        assert_eq!(
+            shown("symbols", body),
+            vec!["It was -5°C ± 2 there, with α at its lowest."]
+        );
+        let notes =
+            format!(r#"<w:footnotes><w:footnote w:id="2">{body}</w:footnote></w:footnotes>"#);
+        assert!(read_notes(&notes, "footnote")[&2].starts_with("It was -5°C ± 2 there"));
+    }
+
+    #[test]
+    fn tables_inside_tables_are_shown() {
+        let inner = table(&[&[&p("Crop"), &p("Beds")], &[&p("Peas"), &p("4")]]);
+        // A frame around a table: its text and the table stand on their own.
+        let frame = format!("{}{inner}<w:p/>", p("This year we planted these."));
+        assert_eq!(
+            shown("frame", &table(&[&[&p("What did well.")], &[&frame]])),
+            vec![
+                "What did well.",
+                "This year we planted these.",
+                "Crop / Beds",
+                "Peas / 4",
+            ]
+        );
+        // One wide row of a form.
+        let form = table(&[
+            &[&p("Name"), &p("Ada")],
+            &[&frame],
+            &[&p("Date"), &p("May")],
+        ]);
+        assert_eq!(
+            shown("form", &form),
+            vec![
+                "Name / Ada",
+                "This year we planted these.",
+                "Crop / Beds",
+                "Peas / 4",
+                "Date / May",
+            ]
+        );
+        // Beside other cells, it is text of its cell.
+        assert_eq!(
+            shown("beside", &table(&[&[&p("Beds"), &frame]])),
+            vec!["Beds / This year we planted these.\nCrop | Beds\nPeas | 4"]
+        );
+    }
+
+    #[test]
+    fn every_text_box_of_a_drawing_is_shown() {
+        const NAMES: &str = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml""#;
+        let shape = |content: &str| {
+            format!(
+                "<wps:wsp><wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx></wps:wsp>"
+            )
+        };
+        let run = |drawing: &str| {
+            format!(
+                "<w:p><w:r {NAMES}><mc:AlternateContent><mc:Choice Requires=\"wps\">\
+                 <w:drawing>{drawing}</w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox>\
+                 <w:txbxContent>{}</w:txbxContent></v:textbox></w:pict></mc:Fallback>\
+                 </mc:AlternateContent></w:r></w:p>",
+                p("Old copy")
+            )
+        };
+        let one = run(&shape(&p("Pull quote")));
+        let group = run(&[
+            shape(&p("Pond")),
+            shape(&sdt("", &p("Shed"))),
+            shape(&table(&[&[&p("Gate"), &p("north")]])),
+        ]
+        .concat());
+        let old = format!(
+            "<w:p><w:r {NAMES}><w:pict><v:shape><v:textbox><w:txbxContent>{}</w:txbxContent>\
+             </v:textbox></v:shape></w:pict></w:r></w:p>",
+            p("From an old Word")
+        );
+        assert_eq!(
+            shown("boxes", &[one.clone(), group, old].concat()),
+            vec![
+                "box Pull quote",
+                "box Pond, Shed, Gate | north",
+                "box From an old Word"
+            ]
+        );
+        assert_eq!(
+            shown("cell-box", &table(&[&[&p("Plan"), &one]])),
+            vec!["Plan / Pull quote"]
+        );
+    }
+
+    #[test]
+    fn every_picture_of_a_group_is_kept() {
+        let picture = |id: &str| {
+            format!(r#"<pic:pic><pic:blipFill><a:blip r:embed="{id}"/></pic:blipFill></pic:pic>"#)
+        };
+        let xml = format!(
+            r#"<w:drawing><a:graphic xmlns:a="urn:a"><g xmlns:pic="urn:pic">{}{}</g></a:graphic></w:drawing>"#,
+            picture("rId1"),
+            picture("rId2")
+        );
+        let alone = |id: &str| {
+            format!(
+                r#"<w:drawing xmlns:a="urn:a" xmlns:pic="urn:pic">{}</w:drawing>"#,
+                picture(id)
+            )
+        };
+        assert_eq!(
+            rewrite_document_xml(&xml, &mut Vec::new()),
+            Some(alone("rId1") + &alone("rId2"))
+        );
+        // One picture is left as it is.
+        assert_eq!(rewrite_document_xml(&alone("rId1"), &mut Vec::new()), None);
+    }
+
     #[test]
     fn equations_load_where_they_stand() {
         // Paragraphs inside a table and an equation-only paragraph used to
@@ -1275,28 +1625,10 @@ mod tests {
             ),
             x = MATH_X
         );
-        let dir = std::env::temp_dir().join(format!("wodu-math-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("math.docx");
-        std::fs::write(&path, package(&body, &[])).unwrap();
-        let doc = crate::document::load_document(&path, Default::default());
-        std::fs::remove_dir_all(&dir).ok();
-        use crate::document::DocumentElement as E;
-        let kinds: Vec<String> = doc
-            .unwrap()
-            .elements
-            .iter()
-            .map(|e| match e {
-                E::Table { .. } => "table".into(),
-                E::Paragraph { runs } => runs.iter().map(|r| r.text.as_str()).collect(),
-                E::Equation { latex, .. } => format!("eq {latex}"),
-                other => format!("{other:?}"),
-            })
-            .collect();
         assert_eq!(
-            kinds,
+            shown("math", &body),
             vec![
-                "table",
+                "cell",
                 "Alpha",
                 "eq x",
                 "Then $x$ grows and the rest follows.",

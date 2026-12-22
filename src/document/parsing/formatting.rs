@@ -5,6 +5,7 @@
 
 use super::super::models::*;
 use super::prep::{split_markers, Segment};
+use super::symbols;
 
 /// Extract a paragraph's final plain text, trimmed: insertions, hyperlinks
 /// and content controls included, deletions left out. This does not follow
@@ -58,16 +59,18 @@ fn push_content_control_text(sdt: &docx_rs::StructuredDataTag, text: &mut String
 /// pass wrote (note references, field payloads) are left out.
 pub(crate) fn extract_run_text(run: &docx_rs::Run) -> String {
     let mut text = String::new();
+    let font = symbol_font(run);
 
     for child in &run.children {
         match child {
             docx_rs::RunChild::Text(text_elem) => {
                 for segment in split_markers(&text_elem.text) {
                     if let Segment::Text(piece) = segment {
-                        text.push_str(piece);
+                        text.push_str(&symbols::text_in(font.as_deref().unwrap_or(""), piece));
                     }
                 }
             }
+            docx_rs::RunChild::Sym(sym) => text.push(symbols::symbol(&sym.font, &sym.char)),
             docx_rs::RunChild::Tab(_) => {
                 text.push('\t');
             }
@@ -85,6 +88,13 @@ pub(crate) fn extract_run_text(run: &docx_rs::Run) -> String {
     }
 
     text
+}
+
+/// The font of a run that names one for its letters, as only the symbol fonts
+/// matter. docx-rs keeps it to itself, but writes it out.
+pub(crate) fn symbol_font(run: &docx_rs::Run) -> Option<String> {
+    let fonts = serde_json::to_value(run.run_property.fonts.as_ref()?).ok()?;
+    Some(fonts.get("ascii")?.as_str()?.to_string())
 }
 
 /// Extract formatting information from a run

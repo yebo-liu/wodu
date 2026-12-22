@@ -47,7 +47,7 @@ pub fn view(doc: &Document, mode: ViewMode) -> Document {
                         keep_runs(&item.runs, dropped).map(|runs| ListItem {
                             runs,
                             level: item.level,
-                            ..Default::default()
+                            marker: item.marker.clone(),
                         })
                     })
                     .collect();
@@ -292,7 +292,7 @@ mod tests {
                         ListItem {
                             runs: vec![run("item")],
                             level: 0,
-                            ..Default::default()
+                            marker: Some("4.".to_string()),
                         },
                     ],
                     ordered: false,
@@ -317,6 +317,10 @@ mod tests {
             texts(&final_view),
             vec!["# Title", "Kept added ", "All new", "item"]
         );
+        let Some(DocumentElement::List { items, .. }) = final_view.elements.last() else {
+            panic!("list expected");
+        };
+        assert_eq!(items[0].marker.as_deref(), Some("4."));
     }
 
     #[test]

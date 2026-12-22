@@ -116,14 +116,7 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
     for child in &docx.document.children {
         match child {
             docx_rs::DocumentChild::Paragraph(para) => process_paragraph(para, &mut state),
-            docx_rs::DocumentChild::Table(table) => {
-                // Extract table data
-                if let Some(table_element) =
-                    extract_table_data(table, &mut state.walker, &state.image_extractor)
-                {
-                    state.elements.push(table_element);
-                }
-            }
+            docx_rs::DocumentChild::Table(table) => process_table(&table.rows, &mut state),
             docx_rs::DocumentChild::CommentStart(start) => state.walker.comment_start(start.id),
             docx_rs::DocumentChild::CommentEnd(end) => {
                 if let Some(id) = comment_end_id(end) {
@@ -257,6 +250,50 @@ pub(super) fn build_metadata(
         created: None, // Simplified for now
         modified: None,
         author: None,
+    }
+}
+
+/// Process a table. A row that is one cell holding a table is a frame around
+/// it, so what it holds is shown as if it stood in the text, and the rows
+/// before and after it as tables; so is every row of a table with no more than
+/// one cell in any row.
+fn process_table(rows: &[docx_rs::TableChild], state: &mut ParsingState) {
+    fn only_cell(row: &docx_rs::TableChild) -> Option<&docx_rs::TableCell> {
+        let docx_rs::TableChild::TableRow(row) = row;
+        match row.cells.as_slice() {
+            [docx_rs::TableRowChild::TableCell(cell)] => Some(cell),
+            _ => None,
+        }
+    }
+    let frames_table = |row: &docx_rs::TableChild| {
+        only_cell(row).is_some_and(|cell| {
+            let mut inside = cell.children.iter();
+            inside.any(|c| matches!(c, docx_rs::TableCellContent::Table(_)))
+        })
+    };
+    let all_frames = rows.iter().any(frames_table) && rows.iter().all(|r| only_cell(r).is_some());
+
+    let mut start = 0;
+    for (at, row) in rows.iter().enumerate() {
+        let Some(cell) = only_cell(row).filter(|_| all_frames || frames_table(row)) else {
+            continue;
+        };
+        push_table(&rows[start..at], state);
+        start = at + 1;
+        for content in &cell.children {
+            match content {
+                docx_rs::TableCellContent::Paragraph(para) => process_paragraph(para, state),
+                docx_rs::TableCellContent::Table(table) => process_table(&table.rows, state),
+                _ => {}
+            }
+        }
+    }
+    push_table(&rows[start..], state);
+}
+
+fn push_table(rows: &[docx_rs::TableChild], state: &mut ParsingState) {
+    if let Some(table) = extract_table_data(rows, &mut state.walker, &state.image_extractor) {
+        state.elements.push(table);
     }
 }
 

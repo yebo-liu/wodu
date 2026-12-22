@@ -455,6 +455,7 @@ wodu paper.docx --export ansi | less -R             # coloured text in a pager
 
 ## Limits
 
+- Word's own table of contents is left out: the outline has the same headings. So are page headers and footers, and the text in charts and SmartArt.
 - An equation on its own line inside a table cell is shown in the cell's text, on one line.
 - Pictures in the table cells of a Markdown file are shown by name only.
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.

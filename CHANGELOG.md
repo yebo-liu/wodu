@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text that a Word document keeps in form fields, in tables inside tables, in text boxes inside tables, and in all but one text box of a grouped drawing is shown. Before, it was left out without a word. Every picture of a group is shown too, and so are cover pages.
+- Symbols put in with Word's Insert Symbol (°, ±, −, arrows, ticks), Greek letters set in the Symbol font and non-breaking hyphens are shown in Word documents. Before, `12°` could read `12`, `α` read `a`, and `-5` read `5`.
+- Numbers and letters typed at the start of a paragraph in a Word document stay as typed. Before, a point `5.` standing alone became `1.`, and `P. A. Smith` in a reference list lost the `P.`. Exports keep them too, and the numbers and boxes of Markdown lists.
 - Word tables whose cells span several columns or rows: headers stand over their own columns, on screen and in exports, and a second row of headers is shown as headers. Before, values could stand beside the wrong name.
 - Whole paragraphs and long captions that a Word document keeps in a heading style are shown as text, and stay out of the outline.
 - Equations that fill a table cell are drawn, not shown as LaTeX.

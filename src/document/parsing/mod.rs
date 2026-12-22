@@ -13,5 +13,6 @@ pub(crate) mod numbering;
 pub(crate) mod pictures;
 pub(crate) mod prep;
 pub(crate) mod runs;
+pub(crate) mod symbols;
 pub(crate) mod table;
 pub(crate) mod text_citations;

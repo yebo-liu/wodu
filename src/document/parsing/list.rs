@@ -6,41 +6,37 @@
 use super::super::models::*;
 
 pub(crate) fn is_likely_list_item(text: &str) -> bool {
+    typed_marker(text).is_some()
+}
+
+/// The list marker that a paragraph starts with, typed as text: `•`, `2.`,
+/// `a.`. `None` when the paragraph is no list item.
+fn typed_marker(text: &str) -> Option<&str> {
     let text = text.trim();
-
-    // Skip Word-formatted list items to avoid reprocessing
+    // Items of Word's own lists are ready.
     if text.starts_with("__WORD_LIST__") {
-        return false;
+        return None;
+    }
+    let marker = |len: usize| (&text[..len], &text[len..]);
+
+    if let Some(first) = text.chars().next().filter(|c| "•-*".contains(*c)) {
+        let (marker, rest) = marker(first.len_utf8());
+        return rest.starts_with(' ').then_some(marker);
     }
 
-    // Check for numbered list patterns that are NOT headings
-    if text.starts_with(char::is_numeric) {
-        // If it starts with a number followed by "." and then has substantial content,
-        // it's likely a list item, not a heading
-        if let Some(dot_pos) = text.find('.') {
-            // Safe: '.' is ASCII, so dot_pos+1 is guaranteed to be a char boundary
-            let after_dot = &text[dot_pos + 1..].trim();
-            // If there's substantial content after the number and dot, it's likely a list item
-            if after_dot.len() > 20 {
-                return true;
-            }
-        }
+    let (marker, rest) = marker(text.find('.')? + 1);
+    let label = &marker[..marker.len() - 1];
+    if label.bytes().all(|b| b.is_ascii_digit()) {
+        // Neither a date (2010.9), nor a section (3.1.), nor a year that ends
+        // a line. With little after it, it is rather a heading.
+        let number = (1..=3).contains(&label.len()) && !rest.starts_with(char::is_numeric);
+        return (number && rest.trim().len() > 20).then_some(marker);
     }
-
-    // Check for bullet point patterns
-    if text.starts_with("• ") || text.starts_with("- ") || text.starts_with("* ") {
-        return true;
-    }
-
-    // Check for lettered lists
-    if text.len() > 3 && text.chars().nth(1) == Some('.') {
-        let first_char = text.chars().next().unwrap();
-        if first_char.is_ascii_lowercase() || first_char.is_ascii_uppercase() {
-            return true;
-        }
-    }
-
-    false
+    // Neither "e.g." nor the initials of a name: "P. A. Smith".
+    let mut after = rest.trim_start().chars();
+    let initials = after.next().is_some_and(char::is_uppercase) && after.next() == Some('.');
+    let letter = label.len() == 1 && label.bytes().all(|b| b.is_ascii_alphabetic());
+    (letter && rest.starts_with(char::is_whitespace) && !initials).then_some(marker)
 }
 
 pub(crate) fn group_list_items(elements: Vec<DocumentElement>) -> Vec<DocumentElement> {
@@ -54,7 +50,7 @@ pub(crate) fn group_list_items(elements: Vec<DocumentElement>) -> Vec<DocumentEl
                 // Detect lists on the final text (tracked deletions left out)
                 let text = FormattedRun::final_text(runs);
 
-                if is_likely_list_item(&text) {
+                if let Some(marker) = typed_marker(&text) {
                     // Determine if this is an ordered list item
                     let is_ordered = text.trim().starts_with(char::is_numeric);
 
@@ -72,12 +68,13 @@ pub(crate) fn group_list_items(elements: Vec<DocumentElement>) -> Vec<DocumentEl
                     let level = calculate_list_level(&text);
 
                     // Clean the runs (remove bullet/number prefix from first run)
-                    let clean_runs = clean_list_item_runs(runs.clone());
+                    let clean_runs = clean_list_item_runs(runs.clone(), marker);
 
                     current_list_items.push(ListItem {
                         runs: clean_runs,
                         level,
-                        ..Default::default()
+                        // As typed, since the list may start at any number.
+                        marker: Some(marker.to_string()).filter(|m| m != "•" && m != "-"),
                     });
                 } else {
                     // Not a list item, so finish any current list
@@ -123,58 +120,17 @@ fn calculate_list_level(text: &str) -> u8 {
     (leading_spaces / 2) as u8
 }
 
-fn clean_list_item_runs(runs: Vec<FormattedRun>) -> Vec<FormattedRun> {
-    if runs.is_empty() {
+/// `runs` without the list marker at their start.
+fn clean_list_item_runs(runs: Vec<FormattedRun>, marker: &str) -> Vec<FormattedRun> {
+    let text = FormattedRun::final_text(&runs);
+    let Some(rest) = text.trim_start().strip_prefix(marker) else {
         return runs;
-    }
-
-    // Get the combined final text to determine what prefix to remove
-    let combined_text = FormattedRun::final_text(&runs);
-    let text = combined_text.trim();
-
-    // Determine what prefix we need to remove
-    let prefix_to_remove = if text.starts_with("• ") {
-        "• "
-    } else if text.starts_with("- ") {
-        "- "
-    } else if text.starts_with("* ") {
-        "* "
-    } else if let Some(dot_pos) = text.find('.') {
-        let prefix = &text[..dot_pos];
-        if prefix.chars().all(|c| c.is_ascii_digit()) {
-            // For numbered lists, include the dot and following space
-            &text[..dot_pos
-                + if text.chars().nth(dot_pos + 1) == Some(' ') {
-                    2
-                } else {
-                    1
-                }]
-        } else if text.chars().count() > 2 && text.chars().nth(1) == Some('.') {
-            let first_char = text.chars().next().unwrap();
-            if first_char.is_ascii_lowercase() || first_char.is_ascii_uppercase() {
-                // For lettered lists, include the letter, dot, and following space
-                &text[..if text.chars().nth(2) == Some(' ') {
-                    3
-                } else {
-                    2
-                }]
-            } else {
-                ""
-            }
-        } else {
-            ""
-        }
-    } else {
-        ""
     };
-
-    if prefix_to_remove.is_empty() {
-        return runs;
-    }
+    let kept = rest.trim_start().chars().count();
 
     // Remove the prefix from the runs while preserving formatting
     let mut result_runs = Vec::new();
-    let mut chars_to_remove = prefix_to_remove.chars().count();
+    let mut chars_to_remove = text.chars().count() - kept;
 
     for run in runs {
         // A page-break mark has no text; it stays with the item.
@@ -192,7 +148,7 @@ fn clean_list_item_runs(runs: Vec<FormattedRun>) -> Vec<FormattedRun> {
                 let keep_text: String = run.text.chars().skip(chars_to_remove).collect();
                 if !keep_text.is_empty() {
                     result_runs.push(FormattedRun {
-                        text: keep_text.trim_start().to_string(),
+                        text: keep_text,
                         formatting: run.formatting,
                         meta: run.meta,
                     });
@@ -298,7 +254,7 @@ mod tests {
     #[test]
     fn clean_list_item_runs_strips_bullet_prefix() {
         let runs = vec![plain_run("• First item")];
-        let cleaned = clean_list_item_runs(runs);
+        let cleaned = clean_list_item_runs(runs, "•");
         assert_eq!(cleaned.len(), 1);
         assert_eq!(cleaned[0].text, "First item");
     }
@@ -306,14 +262,14 @@ mod tests {
     #[test]
     fn clean_list_item_runs_strips_numbered_prefix() {
         let runs = vec![plain_run("12. Twelfth item")];
-        let cleaned = clean_list_item_runs(runs);
+        let cleaned = clean_list_item_runs(runs, "12.");
         assert_eq!(cleaned[0].text, "Twelfth item");
     }
 
     #[test]
     fn clean_list_item_runs_strips_lettered_prefix() {
         let runs = vec![plain_run("a. Lettered item")];
-        let cleaned = clean_list_item_runs(runs);
+        let cleaned = clean_list_item_runs(runs, "a.");
         assert_eq!(cleaned[0].text, "Lettered item");
     }
 
@@ -322,7 +278,7 @@ mod tests {
         // Prefix ("1. ") spans entirely within the first run; the second run
         // (bold) should be kept untouched, formatting intact.
         let runs = vec![plain_run("1. "), bold_run("Important text")];
-        let cleaned = clean_list_item_runs(runs);
+        let cleaned = clean_list_item_runs(runs, "1.");
         assert_eq!(cleaned.len(), 1);
         assert_eq!(cleaned[0].text, "Important text");
         assert!(cleaned[0].formatting.bold);
@@ -333,7 +289,7 @@ mod tests {
         // The prefix "1. " straddles run boundaries: "1" in the first run,
         // ". Rest" in the second.
         let runs = vec![plain_run("1"), plain_run(". Rest of the text")];
-        let cleaned = clean_list_item_runs(runs);
+        let cleaned = clean_list_item_runs(runs, "1.");
         let combined: String = cleaned.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(combined, "Rest of the text");
     }
@@ -341,13 +297,60 @@ mod tests {
     #[test]
     fn clean_list_item_runs_no_prefix_returns_runs_unchanged() {
         let runs = vec![plain_run("Just a normal paragraph.")];
-        let cleaned = clean_list_item_runs(runs.clone());
+        let cleaned = clean_list_item_runs(runs.clone(), "1.");
         assert_eq!(cleaned, runs);
     }
 
     #[test]
     fn clean_list_item_runs_empty_input_returns_empty() {
-        assert_eq!(clean_list_item_runs(vec![]), Vec::<FormattedRun>::new());
+        assert_eq!(
+            clean_list_item_runs(vec![], "1."),
+            Vec::<FormattedRun>::new()
+        );
+    }
+
+    #[test]
+    fn typed_markers_are_kept_as_typed() {
+        let items = [
+            "2. The second point stands on its own here",
+            "3.The third has no space after its number",
+            "b. A lettered point",
+            "* A starred note",
+            "• A bullet",
+        ];
+        let shown: Vec<_> = items
+            .iter()
+            .flat_map(|text| group_list_items(vec![paragraph(text)]))
+            .map(|element| match element {
+                DocumentElement::List { items, ordered } => (
+                    items[0].bullet(1, ordered, "- "),
+                    FormattedRun::final_text(&items[0].runs),
+                ),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let expected = [
+            ("2. ", "The second point stands on its own here"),
+            ("3. ", "The third has no space after its number"),
+            ("b. ", "A lettered point"),
+            ("* ", "A starred note"),
+            ("- ", "A bullet"),
+        ];
+        assert_eq!(shown, expected.map(|(m, t)| (m.to_string(), t.to_string())));
+    }
+
+    #[test]
+    fn initials_dates_and_sections_are_not_list_markers() {
+        for text in [
+            "P. A. Smith and R. Jones. A history of allotments in the north",
+            "e.g. a plot beside the pond, or the one by the gate",
+            "2010.9 to now: treasurer of the gardening club",
+            "3.1. Soils and what grows in them through the year",
+            "l.147-149: add a reference for this sentence",
+            "10.1234/garden.2020.001 is the address of the paper",
+        ] {
+            assert_eq!(typed_marker(text), None, "{text}");
+        }
     }
 
     // --- group_list_items ---

@@ -16,7 +16,7 @@ const EMU_PER_PIXEL: u32 = 9525;
 /// content controls included, deletions left out), paragraphs joined with a
 /// space.
 pub(crate) fn extract_table_data(
-    table: &docx_rs::Table,
+    rows: &[docx_rs::TableChild],
     walker: &mut RunWalker,
     images: &Option<ImageExtractor>,
 ) -> Option<DocumentElement> {
@@ -29,75 +29,22 @@ pub(crate) fn extract_table_data(
     let mut raw_rows = Vec::new();
 
     // First pass: extract raw text content
-    for table_child in &table.rows {
+    for table_child in rows {
         let docx_rs::TableChild::TableRow(row) = table_child;
         let mut row_cells = Vec::new();
 
         for row_child in &row.cells {
             let docx_rs::TableRowChild::TableCell(cell) = row_child;
-            let mut cell_text = String::new();
-            let mut pictures = Vec::new();
-            let mut cell_formatting = TextFormatting::default();
-            // The cell's text again, as runs.
-            let mut cell_runs: Vec<FormattedRun> = Vec::new();
-
-            // Extract text and formatting from all content in the cell
-            for content in &cell.children {
-                match content {
-                    docx_rs::TableCellContent::Paragraph(para) => {
-                        let below_text = !cell_text.trim().is_empty();
-                        pictures.extend(super::pictures::of(para).map(|pic| {
-                            CellPicture {
-                                image_path: images
-                                    .as_ref()
-                                    .and_then(|i| i.get_image_path(&pic.id).cloned()),
-                                width: Some(pic.size.0 / EMU_PER_PIXEL).filter(|w| *w > 0),
-                                below_text,
-                            }
-                        }));
-                        let walked = walker.paragraph(para);
-                        let mut runs = walked.runs;
-                        page_break |= runs.iter().any(|r| r.meta.page_break);
-                        // A cell has no room for an equation of its own.
-                        runs.extend(walked.display_math.into_iter().map(|m| FormattedRun {
-                            text: format!(" ${}$", m.latex),
-                            formatting: TextFormatting {
-                                math: true,
-                                ..TextFormatting::default()
-                            },
-                            ..FormattedRun::default()
-                        }));
-                        let mut para_text = String::new();
-                        let runs_before = cell_runs.len();
-                        if !cell_text.is_empty() && !cell_text.ends_with(' ') {
-                            cell_runs.push(FormattedRun {
-                                text: " ".into(),
-                                ..FormattedRun::default()
-                            });
-                        }
-                        for run in runs.iter().filter(|run| !run.is_deleted()) {
-                            cell_runs.push(run.clone());
-                            // The first bold or italic run sets the cell's
-                            // formatting, else the last run does
-                            if !cell_formatting.bold && !cell_formatting.italic {
-                                cell_formatting = run.formatting.clone();
-                            }
-                            para_text.push_str(&run.text);
-                        }
-                        if para_text.trim().is_empty() {
-                            cell_runs.truncate(runs_before);
-                            continue;
-                        }
-                        if !cell_text.is_empty() && !cell_text.ends_with(' ') {
-                            cell_text.push(' ');
-                        }
-                        cell_text.push_str(&para_text);
-                    }
-                    _ => {
-                        // Handle nested tables or other content if needed
-                    }
-                }
-            }
+            let mut parts = CellParts::default();
+            parts.read(&cell.children, walker, images);
+            page_break |= parts.page_break;
+            let CellParts {
+                text: cell_text,
+                runs: mut cell_runs,
+                formatting: cell_formatting,
+                pictures,
+                ..
+            } = parts;
 
             // The spaces trimmed off the text go from its runs too.
             let mut lead = cell_text.chars().count() - cell_text.trim_start().chars().count();
@@ -157,6 +104,129 @@ pub(crate) fn extract_table_data(
         Some(DocumentElement::Table { table: table_data })
     } else {
         None
+    }
+}
+
+/// A cell as it is read.
+#[derive(Default)]
+struct CellParts {
+    text: String,
+    /// The text again, as runs.
+    runs: Vec<FormattedRun>,
+    formatting: TextFormatting,
+    pictures: Vec<CellPicture>,
+    page_break: bool,
+}
+
+impl CellParts {
+    /// Add what a cell holds: paragraphs with their text boxes, and tables,
+    /// one line for each of their rows.
+    fn read(
+        &mut self,
+        children: &[docx_rs::TableCellContent],
+        walker: &mut RunWalker,
+        images: &Option<ImageExtractor>,
+    ) {
+        for content in children {
+            match content {
+                docx_rs::TableCellContent::Paragraph(para) => self.paragraph(para, walker, images),
+                docx_rs::TableCellContent::Table(table) => {
+                    for docx_rs::TableChild::TableRow(row) in &table.rows {
+                        self.separate("\n");
+                        let row_start = self.text.len();
+                        for docx_rs::TableRowChild::TableCell(cell) in &row.cells {
+                            let mut inner = CellParts::default();
+                            inner.read(&cell.children, walker, images);
+                            if self.text.len() > row_start && !inner.text.trim().is_empty() {
+                                self.separate(" | ");
+                            }
+                            self.append(inner);
+                        }
+                    }
+                }
+                // The preparation pass takes content controls apart.
+                _ => {}
+            }
+        }
+    }
+
+    fn paragraph(
+        &mut self,
+        para: &docx_rs::Paragraph,
+        walker: &mut RunWalker,
+        images: &Option<ImageExtractor>,
+    ) {
+        let below_text = !self.text.trim().is_empty();
+        self.pictures.extend(super::pictures::of(para).map(|pic| {
+            CellPicture {
+                image_path: images
+                    .as_ref()
+                    .and_then(|i| i.get_image_path(&pic.id).cloned()),
+                width: Some(pic.size.0 / EMU_PER_PIXEL).filter(|w| *w > 0),
+                below_text,
+            }
+        }));
+        let walked = walker.paragraph(para);
+        let mut runs = walked.runs;
+        self.page_break |= runs.iter().any(|r| r.meta.page_break);
+        // A cell has no room for an equation of its own.
+        runs.extend(walked.display_math.into_iter().map(|m| FormattedRun {
+            text: format!(" ${}$", m.latex),
+            formatting: TextFormatting {
+                math: true,
+                ..TextFormatting::default()
+            },
+            ..FormattedRun::default()
+        }));
+        self.push(&runs);
+        // Nor for a text box.
+        for line in walked.text_boxes.into_iter().flatten() {
+            self.push(&[FormattedRun {
+                text: line,
+                ..FormattedRun::default()
+            }]);
+        }
+    }
+
+    /// Add a paragraph's runs, after a space.
+    fn push(&mut self, runs: &[FormattedRun]) {
+        let shown = || runs.iter().filter(|run| !run.is_deleted());
+        if shown().all(|run| run.text.trim().is_empty()) {
+            return;
+        }
+        self.separate(" ");
+        for run in shown() {
+            // The first bold or italic run sets the cell's formatting, else
+            // the last run does
+            if !self.formatting.bold && !self.formatting.italic {
+                self.formatting = run.formatting.clone();
+            }
+            self.text.push_str(&run.text);
+            self.runs.push(run.clone());
+        }
+    }
+
+    fn separate(&mut self, with: &str) {
+        if !self.text.is_empty() && !self.text.ends_with([' ', '\n']) {
+            self.text.push_str(with);
+            self.runs.push(FormattedRun {
+                text: with.into(),
+                ..FormattedRun::default()
+            });
+        }
+    }
+
+    /// Add what a cell of an inner table holds.
+    fn append(&mut self, inner: CellParts) {
+        let below_text = !self.text.trim().is_empty();
+        self.pictures
+            .extend(inner.pictures.into_iter().map(|picture| CellPicture {
+                below_text: picture.below_text || below_text,
+                ..picture
+            }));
+        self.page_break |= inner.page_break;
+        self.text.push_str(&inner.text);
+        self.runs.extend(inner.runs);
     }
 }
 
@@ -629,7 +699,7 @@ mod tests {
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
         let element =
-            extract_table_data(&table, &mut walker, &None).expect("table should have content");
+            extract_table_data(&table.rows, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };
@@ -655,7 +725,7 @@ mod tests {
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
         let element =
-            extract_table_data(&table, &mut walker, &None).expect("table should have content");
+            extract_table_data(&table.rows, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };
@@ -678,7 +748,7 @@ mod tests {
         let table = docx_rs::Table::new(vec![TableRow::new(vec![cell])]);
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        let element = extract_table_data(&table, &mut walker, &None).expect("table data");
+        let element = extract_table_data(&table.rows, &mut walker, &None).expect("table data");
         let DocumentElement::Table { table } = element else {
             panic!("a table");
         };
@@ -710,7 +780,7 @@ mod tests {
         ]);
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        let element = extract_table_data(&table, &mut walker, &None).unwrap();
+        let element = extract_table_data(&table.rows, &mut walker, &None).unwrap();
         let DocumentElement::Table { table } = element else {
             panic!("not a table")
         };
@@ -730,7 +800,7 @@ mod tests {
         let table = Table::new(vec![]);
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
-        assert!(extract_table_data(&table, &mut walker, &None).is_none());
+        assert!(extract_table_data(&table.rows, &mut walker, &None).is_none());
     }
 
     #[test]
@@ -753,7 +823,7 @@ mod tests {
         let prepared = Prepared::default();
         let mut walker = RunWalker::new(&prepared, &[], HashMap::new());
         let element =
-            extract_table_data(&table, &mut walker, &None).expect("table should have content");
+            extract_table_data(&table.rows, &mut walker, &None).expect("table should have content");
         let DocumentElement::Table { table: data } = element else {
             panic!("expected a Table element");
         };

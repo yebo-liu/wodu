@@ -12,8 +12,9 @@ use super::super::models::{
     Citation, FormattedRun, Note, NoteKind, Revision, RevisionKind, RunMeta, TextFormatting,
 };
 use super::fields::FieldStack;
-use super::formatting::{extract_paragraph_text, extract_run_formatting};
+use super::formatting::{extract_paragraph_text, extract_run_formatting, symbol_font};
 use super::prep::{split_markers, Marker, Prepared, Segment};
+use super::symbols;
 
 /// A paragraph as the walker reads it.
 #[derive(Debug, Default)]
@@ -248,12 +249,21 @@ impl<'a> RunWalker<'a> {
     fn run(&mut self, run: &docx_rs::Run, ctx: &Context, out: &mut WalkedParagraph) {
         use docx_rs::RunChild;
         let formatting = extract_run_formatting(run);
+        let font = symbol_font(run).unwrap_or_default();
         let mut pieces = Vec::new();
         for child in &run.children {
             match child {
-                RunChild::Text(text) => self.text(&text.text, &formatting, ctx, &mut pieces),
+                RunChild::Text(text) => {
+                    let text = symbols::text_in(&font, &text.text);
+                    self.text(&text, &formatting, ctx, &mut pieces)
+                }
+                RunChild::Sym(sym) => {
+                    let symbol = symbols::symbol(&sym.font, &sym.char).to_string();
+                    self.text(&symbol, &formatting, ctx, &mut pieces)
+                }
                 RunChild::DeleteText(text) => {
                     if let Some(text) = delete_text(text) {
+                        let text = symbols::text_in(&font, &text);
                         self.text(&text, &formatting, ctx, &mut pieces);
                     }
                 }
@@ -419,18 +429,42 @@ pub(crate) fn superscript(n: usize) -> String {
 /// A text box shape's paragraphs, as one group of lines.
 fn push_text_box(drawing: &docx_rs::Drawing, text_boxes: &mut Vec<Vec<String>>) {
     if let Some(docx_rs::DrawingData::TextBox(text_box)) = &drawing.data {
-        let group: Vec<String> = text_box
-            .children
-            .iter()
-            .filter_map(|child| match child {
-                docx_rs::TextBoxContentChild::Paragraph(para) => Some(extract_paragraph_text(para)),
-                _ => None,
-            })
-            .filter(|text| !text.is_empty())
-            .collect();
+        let mut group = Vec::new();
+        for child in &text_box.children {
+            match child {
+                docx_rs::TextBoxContentChild::Paragraph(para) => {
+                    group.push(extract_paragraph_text(para))
+                }
+                docx_rs::TextBoxContentChild::Table(table) => push_table_text(table, &mut group),
+            }
+        }
+        group.retain(|text| !text.is_empty());
         if !group.is_empty() {
             text_boxes.push(group);
         }
+    }
+}
+
+/// A table's text, a line for each row.
+fn push_table_text(table: &docx_rs::Table, lines: &mut Vec<String>) {
+    for docx_rs::TableChild::TableRow(row) in &table.rows {
+        let mut cells = Vec::new();
+        for docx_rs::TableRowChild::TableCell(cell) in &row.cells {
+            let mut inside = Vec::new();
+            for content in &cell.children {
+                match content {
+                    docx_rs::TableCellContent::Paragraph(para) => {
+                        inside.push(extract_paragraph_text(para))
+                    }
+                    docx_rs::TableCellContent::Table(table) => push_table_text(table, &mut inside),
+                    _ => {}
+                }
+            }
+            inside.retain(|text| !text.is_empty());
+            cells.push(inside.join(" "));
+        }
+        cells.retain(|text| !text.is_empty());
+        lines.push(cells.join(" | "));
     }
 }
 
