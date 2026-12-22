@@ -99,7 +99,7 @@ claude -p "Explain how this project is organised" | wodu - --name "How it is org
 ## Word manuscripts
 
 <div align="center">
-  <img src="assets/review.png" alt="A manuscript in wodu: the outline on the left, the text with tracked changes, a commented citation and coloured citations in the middle, and the review sidebar with a comment thread on the right" width="900">
+  <img src="assets/review.png" alt="A manuscript in wodu: the outline on the left, the text with tracked changes, a commented citation in the middle, and the review sidebar with a comment thread on the right" width="900">
 </div>
 
 Documents with tracked changes open in Markup: insertions in green, deletions in red, commented text on yellow. `Space r r` switches to the final text and the original. `R` opens the review sidebar, which follows your reading: comments, changes and notes together in the order of the text, as in Word's reviewing pane, then each kind and the citations on tabs of their own (`Ctrl-l`, then `h` `l`). `]v` goes to the next of them, whatever it is.
@@ -107,7 +107,7 @@ Documents with tracked changes open in Markup: insertions in green, deletions in
 <table>
   <tr>
     <td width="50%"><img src="assets/citation.png" alt="Enter on a citation of two works lists their full references, with keys to open the DOI, show them in Zotero or copy them"></td>
-    <td width="50%"><img src="assets/figure.png" alt="A shaded map with labelled transects, drawn in the text above its caption"></td>
+    <td width="50%"><img src="assets/figure.png" alt="A satellite picture of a sand spit, drawn in the text above its caption"></td>
   </tr>
   <tr>
     <td align="center"><em><code>Enter</code> on a citation: the full references</em></td>

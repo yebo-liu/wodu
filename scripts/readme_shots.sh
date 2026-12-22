@@ -17,7 +17,6 @@ for name in dune-migration-v2 response-to-reviewers cover-letter; do
 done
 tee "$work/Library/Application Support/wodu/config.toml" >"$work/.config/wodu/config.toml" <<'TOML'
 [display]
-background = "dark"
 smooth_scroll = false
 [library]
 folders = ["~/Notes", "~/Papers", "~/Claude"]
