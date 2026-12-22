@@ -1084,11 +1084,10 @@ fn keep_when_ended(kept: Arc<Mutex<Kept>>) {
     });
 }
 
-fn run_app<B: Backend>(
-    terminal: &mut Terminal<B>,
-    app: &mut App,
-    kept: &Mutex<Kept>,
-) -> Result<()> {
+fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App, kept: &Mutex<Kept>) -> Result<()>
+where
+    B::Error: Send + Sync + 'static,
+{
     let mut dirty = true;
     loop {
         dirty |= app.tick();

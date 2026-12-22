@@ -172,6 +172,9 @@ impl<'a> RunWalker<'a> {
                 ParagraphChild::StructuredDataTag(sdt) => self.content_control(sdt, ctx, out),
                 ParagraphChild::BookmarkStart(_)
                 | ParagraphChild::BookmarkEnd(_)
+                // Insertions and deletions by now (see `prep`).
+                | ParagraphChild::MoveFrom(_)
+                | ParagraphChild::MoveTo(_)
                 | ParagraphChild::PageNum(_)
                 | ParagraphChild::NumPages(_) => {}
             }

@@ -1314,7 +1314,7 @@ mod tests {
                         .children
                         .iter()
                         .filter_map(|c| match c {
-                            docx_rs::DeleteChild::Run(r) => Some(r),
+                            docx_rs::DeleteChild::Run(r) => Some(r.as_ref()),
                             _ => None,
                         })
                         .collect(),

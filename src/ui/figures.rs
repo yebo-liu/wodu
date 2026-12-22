@@ -73,7 +73,8 @@ impl Figures {
     /// Decode every extracted figure, to be drawn as `picker` says on `page`.
     /// Does not touch the terminal.
     pub fn decode(document: &Document, picker: Picker, page: Background) -> Self {
-        let (cell_w, cell_h) = picker.font_size();
+        let cell = picker.font_size();
+        let (cell_w, cell_h) = (cell.width, cell.height);
         let cell_ratio = if cell_w > 0 && cell_h > 0 {
             cell_w as f32 / cell_h as f32
         } else {
@@ -197,7 +198,8 @@ impl Figures {
         let Some(picker) = self.picker.clone() else {
             return;
         };
-        let (cell_w, cell_h) = picker.font_size();
+        let cell = picker.font_size();
+        let (cell_w, cell_h) = (cell.width, cell.height);
         let (cell_w, cell_h) = (u32::from(cell_w.max(1)), u32::from(cell_h.max(1)));
         for f in &layout.figures {
             if let Some(fig) = self.get(f) {
