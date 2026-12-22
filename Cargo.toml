@@ -82,6 +82,12 @@ signal-hook = "0.3"
 rustix = { version = "1", features = ["stdio", "termios"] }
 
 # Release optimizations
+# On macOS each debug build leaves its debug information in object files that are
+# never cleaned up: 13 GB in a few days. For a full backtrace, turn it on for one run:
+# CARGO_PROFILE_DEV_DEBUG=1 RUST_BACKTRACE=1 cargo test NAME
+[profile.dev]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true
