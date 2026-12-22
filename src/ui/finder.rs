@@ -14,6 +14,7 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use super::grep::Wanted;
 use super::listbox::{Frames, ListAct, ListBox};
 use super::{App, Goes};
 use crate::config::Config;
@@ -180,6 +181,15 @@ fn entry(path: PathBuf, modified: Option<std::time::SystemTime>, roots: &[PathBu
     e
 }
 
+/// The keys that turn a list of `scope` into another, for its last line.
+pub(super) fn turns(scope: &Scope, other: &str) -> String {
+    let to = match scope {
+        Scope::Conversations => "documents",
+        _ => "conversations with Claude",
+    };
+    format!("{other} · Ctrl-t {to}")
+}
+
 /// A folder as shown and searched: from the name of the root it is under
 /// (`Notes/Research`), so that what lies above the roots matches nothing.
 /// Whole when it is under none, or when two roots have one name.
@@ -236,6 +246,25 @@ impl App {
         }
     }
 
+    /// `Ctrl-t` in a list of files or of what is inside them: conversations
+    /// with Claude Code in place of documents, or back.
+    pub(super) fn turn_to(&mut self, scope: Scope) -> Scope {
+        if scope == Scope::Conversations {
+            return std::mem::replace(&mut self.documents, Scope::Library);
+        }
+        self.documents = scope;
+        Scope::Conversations
+    }
+
+    /// The same words looked for in another list.
+    pub(super) fn find(&mut self, scope: Scope, query: String) {
+        self.open_finder(scope);
+        if let Some(finder) = &mut self.finder {
+            finder.list.query = query;
+            finder.sort();
+        }
+    }
+
     pub(super) fn open_finder(&mut self, scope: Scope) {
         let roots = self.roots(&scope);
         let talks = scope == Scope::Conversations;
@@ -248,11 +277,13 @@ impl App {
                 Config::config_file_path().map_or("the settings file".into(), |p| short(&p));
             format!("Set [library] folders in {settings} to search more")
         });
+        let mut foot: Vec<String> = foot.into_iter().collect();
         // Offered where wodu starts with nothing open.
-        let foot = match self.tab.blank {
-            true => self.reopen_hint().or(foot),
-            false => foot,
-        };
+        if let Some(hint) = self.reopen_hint().filter(|_| self.tab.blank) {
+            foot = vec![hint];
+        }
+        foot.insert(0, turns(&scope, "Ctrl-f searches inside"));
+        let foot = Some(foot.join("\n"));
         let mut finder = Finder {
             list: ListBox::default(),
             entries: Vec::new(),
@@ -331,6 +362,17 @@ impl App {
             self.reopen_tabs();
             return false;
         }
+        if ctrl && matches!(key.code, KeyCode::Char('t' | 'f')) {
+            let (scope, query) = (finder.scope.clone(), finder.list.query.clone());
+            self.close_finder();
+            if key.code == KeyCode::Char('t') {
+                let scope = self.turn_to(scope);
+                self.find(scope, query);
+            } else {
+                self.search_inside(scope, query);
+            }
+            return false;
+        }
         match finder.list.key(key, finder.shown.len()) {
             ListAct::Nothing => {}
             ListAct::Typed => {
@@ -343,7 +385,7 @@ impl App {
                     let talk = finder.scope == Scope::Conversations;
                     self.close_finder();
                     if talk {
-                        self.open_conversation(&path);
+                        self.open_conversation(&path, None);
                     } else {
                         self.open_path(&path, Goes::Front);
                     }
@@ -358,10 +400,14 @@ impl App {
         false
     }
 
-    /// Open the conversation Claude Code keeps at `path`, at its newest message.
-    fn open_conversation(&mut self, path: &Path) {
+    /// Open the conversation Claude Code keeps at `path`, at what was found in
+    /// it or at its newest message.
+    pub(super) fn open_conversation(&mut self, path: &Path, found: Option<Wanted>) {
         match crate::claude::open(path) {
-            Ok((document, newest)) => self.open_path(&document, Goes::At(newest)),
+            Ok((document, newest)) => {
+                let goes = found.map_or(Goes::At(newest), Goes::Found);
+                self.open_path(&document, goes);
+            }
             Err(e) => self.cannot_open(e.to_string()),
         }
     }

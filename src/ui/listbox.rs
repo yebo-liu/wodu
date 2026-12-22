@@ -51,7 +51,7 @@ pub struct Frames<'a> {
     pub rows: usize,
     /// Shown instead of an empty list.
     pub empty: &'a str,
-    /// A dim line under the list, if any.
+    /// Dim lines under the list, if any.
     pub foot: Option<&'a str>,
     pub background: Background,
 }
@@ -170,7 +170,8 @@ impl ListBox {
         if area.height < 3 {
             return;
         }
-        let foot = u16::from(frames.foot.is_some() && area.height > 5);
+        let foot = frames.foot.map_or(0, |text| text.lines().count() as u16);
+        let foot = foot.min(area.height.saturating_sub(5));
         let most = ((area.height as usize) * 2 / 5)
             .max(3)
             .min((area.height - 2 - foot) as usize);
@@ -216,13 +217,13 @@ impl ListBox {
             height: rows as u16,
             ..inner
         };
-        if let (1, Some(text)) = (foot, frames.foot) {
+        if let Some(text) = frames.foot.filter(|_| foot > 0) {
             let at = Rect {
                 y: list_area.bottom(),
-                height: 1,
+                height: foot,
                 ..inner
             };
-            f.render_widget(Paragraph::new(Span::styled(text, dim)), at);
+            f.render_widget(Paragraph::new(text).style(dim), at);
         }
         if len == 0 {
             f.render_widget(Paragraph::new(Span::styled(frames.empty, dim)), list_area);

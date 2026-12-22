@@ -1,12 +1,12 @@
 //! Searching inside files (`Space f s`, `Space f S`): the paragraphs of every
 //! document in the library or a folder that hold the words typed.
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -15,7 +15,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::finder::{from_root, lit, short, Scope};
+use super::finder::{from_root, lit, short, turns, Scope};
 use super::listbox::{Frames, ListAct, ListBox};
 use super::{App, Goes};
 use crate::document::formats::is_plain;
@@ -46,6 +46,8 @@ pub struct Grep {
     /// The folders being read; None once they all are.
     scan: Option<Scan>,
     listed: Vec<(PathBuf, Option<SystemTime>)>,
+    /// What conversations are called, and where they were held.
+    called: HashMap<PathBuf, (String, String)>,
     /// The files, the most used and then the newest first.
     files: Arc<Vec<PathBuf>>,
     /// Plain text files are searched without being asked for.
@@ -108,7 +110,11 @@ impl Grep {
             return;
         }
         if let Some(words) = Words::new(&self.asked) {
-            self.search = Some(text::start(self.files.clone(), Some(among), words));
+            let read: text::Reader = match self.scope {
+                Scope::Conversations => crate::claude::text_of,
+                _ => text::shared_text_of,
+            };
+            self.search = Some(text::start(self.files.clone(), Some(among), words, read));
         }
     }
 
@@ -117,8 +123,12 @@ impl Grep {
         if let Some(scan) = &mut self.scan {
             let new = scan.poll();
             let done = scan.done();
-            self.listed
-                .extend(new.into_iter().map(|f| (f.path, f.modified)));
+            for f in new {
+                if let Some(names) = f.shown_as {
+                    self.called.insert(f.path.clone(), names);
+                }
+                self.listed.push((f.path, f.modified));
+            }
             if !done {
                 return false;
             }
@@ -181,6 +191,13 @@ impl Grep {
         true
     }
 
+    fn name(&self, path: &Path) -> String {
+        match self.called.get(path) {
+            Some((title, _)) => title.clone(),
+            None => super::open::file_name(path),
+        }
+    }
+
     fn wanted(&self) -> Option<(PathBuf, Wanted)> {
         let &(file, i) = self.rows.get(self.list.selected)?;
         let hit = self.found.get(&file)?.hits.get(i)?;
@@ -216,12 +233,17 @@ impl App {
     pub(super) fn open_grep(&mut self, scope: Scope) {
         let roots = self.roots(&scope);
         self.message = None;
+        let scan = match scope {
+            Scope::Conversations => crate::claude::scan(),
+            _ => scan::start(roots.clone(), self.library.ignore.clone()),
+        };
         self.grep = Some(Grep {
-            scan: Some(scan::start(roots.clone(), self.library.ignore.clone())),
+            scan: Some(scan),
             scope,
             roots,
             list: ListBox::default(),
             listed: Vec::new(),
+            called: HashMap::new(),
             files: Arc::default(),
             all_plain: self.library.txt,
             plain: HashSet::new(),
@@ -235,6 +257,14 @@ impl App {
             rows: Vec::new(),
             moved: false,
         });
+    }
+
+    /// Search for `query` inside the files that were listed by name.
+    pub(super) fn search_inside(&mut self, scope: Scope, query: String) {
+        self.open_grep(scope);
+        if let Some(grep) = &mut self.grep {
+            grep.list.query = query;
+        }
     }
 
     /// `Space f r`: the last list again, this one when it was the last.
@@ -257,6 +287,18 @@ impl App {
         let Some(grep) = &mut self.grep else {
             return false;
         };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && matches!(key.code, KeyCode::Char('t' | 'f')) {
+            let (scope, query) = (grep.scope.clone(), grep.list.query.clone());
+            self.grep = None;
+            if key.code == KeyCode::Char('t') {
+                let scope = self.turn_to(scope);
+                self.search_inside(scope, query);
+            } else {
+                self.find(scope, query);
+            }
+            return false;
+        }
         match grep.list.key(key, grep.rows.len()) {
             ListAct::Nothing => {}
             ListAct::Typed => grep.typed = Some(Instant::now()),
@@ -267,8 +309,13 @@ impl App {
                     return false;
                 }
                 if let Some((path, wanted)) = grep.wanted() {
+                    let talk = grep.scope == Scope::Conversations;
                     self.last_grep = self.grep.take();
-                    self.open_path(&path, Goes::Found(wanted));
+                    if talk {
+                        self.open_conversation(&path, Some(wanted));
+                    } else {
+                        self.open_path(&path, Goes::Found(wanted));
+                    }
                 }
             }
             ListAct::Close => {
@@ -387,26 +434,38 @@ impl App {
             0 => String::new(),
             n => {
                 let more = if grep.rows.len() >= MOST { "+" } else { "" };
-                let files = if n == 1 { "file" } else { "files" };
-                format!(" {total}{more} in {n}{more} {files}")
+                let files = match (&grep.scope, n) {
+                    (Scope::Conversations, _) => "",
+                    (_, 1) => " file",
+                    _ => " files",
+                };
+                format!(" {total}{more} in {n}{more}{files}")
             }
         };
         let reading = if grep.reading() { "…" } else { "" };
         let waiting = !long_enough(&asked(&grep.list.query).0);
         // Where the selected one is: the rows have no room for it.
         let foot = grep.wanted().map(|(path, _)| {
-            let folder = path.parent().map(|p| from_root(p, &grep.roots));
             let here = &grep.found[&grep.rows[grep.list.selected].0];
             let n = match here.total {
                 1 => String::new(),
                 n => format!(" · {n} places"),
             };
-            let name = super::open::file_name(&path);
-            let folder = folder.unwrap_or_default();
+            if let Some((title, folder)) = grep.called.get(&path) {
+                let when = path.metadata().and_then(|m| m.modified());
+                let when = when.map_or(String::new(), crate::claude::clock);
+                return format!("{title} · {folder} · {when}{n}");
+            }
+            let folder = path.parent().map(|p| from_root(p, &grep.roots));
+            let (folder, name) = (folder.unwrap_or_default(), grep.name(&path));
             format!("{folder}{}{name}{n}", std::path::MAIN_SEPARATOR)
         });
+        let foot = foot.or_else(|| Some(turns(&grep.scope, "Ctrl-f finds by name")));
         let frames = Frames {
-            title: format!("Search in files{count}{reading}{place}"),
+            title: match grep.scope {
+                Scope::Conversations => format!("Search in conversations{count}{reading}"),
+                _ => format!("Search in files{count}{reading}{place}"),
+            },
             rows: usize::MAX,
             empty: if waiting {
                 "Type words to find the paragraphs that have them all"
@@ -419,11 +478,12 @@ impl App {
             background,
         };
         let words = Words::new(&grep.asked);
+        let mut list = std::mem::take(&mut grep.list);
         let (files, found, rows) = (&grep.files, &grep.found, &grep.rows);
-        grep.list.draw(f, area, rows.len(), frames, |row, width| {
+        list.draw(f, area, rows.len(), frames, |row, width| {
             let (file, i) = rows[row];
             let again = row > 0 && rows[row - 1].0 == file;
-            let name = super::open::file_name(&files[file]);
+            let name = grep.name(&files[file]);
             row_line(
                 &name,
                 again,
@@ -432,6 +492,7 @@ impl App {
                 width,
             )
         });
+        grep.list = list;
     }
 }
 

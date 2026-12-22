@@ -177,6 +177,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `Space f b` | Find a file in this document's folder and below |
 | `Space f s`, `Space f S` | Search inside the files of your library, or of this folder |
 | `Space f i` | Find a conversation with Claude Code, by its title or folder |
+| `Ctrl-f`, `Ctrl-t` in these lists | Turn from names to what is inside, and from documents to conversations with Claude Code, or back; what you typed stays |
 | `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
 | `Space b b` | Back to the tab used before this one |
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |

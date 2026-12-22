@@ -98,7 +98,10 @@ impl Screen {
                 c => KeyCode::Char(c),
             };
             let key = match c {
-                '\x12' => KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+                '\x01'..='\x1a' if c != '\r' => {
+                    let letter = char::from(c as u8 + b'a' - 1);
+                    KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL)
+                }
                 _ => KeyEvent::new(code, KeyModifiers::NONE),
             };
             if self.app.handle_event(Event::Key(key)) {
@@ -1374,6 +1377,34 @@ fn words_are_found_inside_files() {
     assert!(s.text().contains("No matches"), "{}", s.text());
     assert!(!s.keys("\x1b\x1b"));
     assert_eq!(s.front(), "plumes.md");
+}
+
+#[test]
+fn a_list_turns_into_the_others() {
+    let dir = Folder::new("turns");
+    let write = |name: &str, text: &str| std::fs::write(dir.0.join(name), text).unwrap();
+    write("peas.md", "Sow in spring.\n");
+    write("beans.md", "After the peas.\n");
+    let mut s = library(&dir);
+    s.keys(" ffpeas");
+    s.settle();
+    assert!(s.text().contains("Find 1/2"), "{}", s.text());
+    // From names to what is inside, with what was typed, and back.
+    s.keys("\x06");
+    s.settle();
+    assert!(s.text().contains("After the peas."), "{}", s.text());
+    s.keys("\x06");
+    s.settle();
+    assert!(s.text().contains("Find 1/2"), "{}", s.text());
+    // To conversations, and back to the documents that were listed.
+    s.keys("\x14");
+    assert!(s.text().contains("Conversations "), "{}", s.text());
+    assert!(s.text().contains("> peas"), "{}", s.text());
+    s.keys("\x06");
+    assert!(s.text().contains("Search in conversations"), "{}", s.text());
+    s.keys("\x14");
+    s.settle();
+    assert!(s.text().contains("After the peas."), "{}", s.text());
 }
 
 #[test]

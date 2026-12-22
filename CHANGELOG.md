@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
+
 ### Changed
 
 - **A calmer look.** Headings and links share one accent colour, and the rest is told apart by weight, space and shades of the terminal's own text and background colours: main headings have a thin rule or air above them, lesser ones stand on their text, and the `■ ▶ ◦` marks before headings are gone. Bullets, citations, captions, table rules and borders step back; code stands on a soft panel. Terminals without 24-bit colour get fixed shades.

@@ -470,6 +470,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
+        "In these lists: Ctrl-f by name or inside   Ctrl-t documents or conversations",
+    ),
+    (
+        "",
         "finding: letters in order   'word exact   !word without   ^start  end$",
     ),
     (

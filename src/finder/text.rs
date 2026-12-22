@@ -135,8 +135,16 @@ impl Words {
     }
 }
 
+/// Reads the text of a file, one paragraph to a line.
+pub type Reader = fn(&Path) -> Option<Arc<str>>;
+
 /// Look for `words` in `files`, the first ones first, on every processor.
-pub fn start(files: Arc<Vec<PathBuf>>, among: Option<Vec<usize>>, words: Words) -> Search {
+pub fn start(
+    files: Arc<Vec<PathBuf>>,
+    among: Option<Vec<usize>>,
+    words: Words,
+    read: Reader,
+) -> Search {
     let (send, receive) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let next = Arc::new(AtomicUsize::new(0));
@@ -152,7 +160,7 @@ pub fn start(files: Arc<Vec<PathBuf>>, among: Option<Vec<usize>>, words: Words) 
                 };
                 // A damaged file must not end the search.
                 let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    text_of(&files[file]).map(|text| words.search(&text))
+                    read(&files[file]).map(|text| words.search(&text))
                 }));
                 let Ok(Some((hits, total))) = found else {
                     continue;
@@ -220,6 +228,11 @@ fn is_elsewhere(path: &Path) -> bool {
 #[cfg(not(target_os = "macos"))]
 fn is_elsewhere(_: &Path) -> bool {
     false
+}
+
+/// [`text_of`] as a [`Reader`].
+pub fn shared_text_of(path: &Path) -> Option<Arc<str>> {
+    text_of(path).map(Arc::from)
 }
 
 /// The text of a file, one paragraph to a line. None when it cannot be read.
@@ -377,7 +390,7 @@ mod tests {
             file("odd.md", b"caf\xe9 text"),
         ];
         let words = Words::new("te").unwrap();
-        let mut search = start(Arc::new(files), None, words);
+        let mut search = start(Arc::new(files), None, words, shared_text_of);
         let mut found = Vec::new();
         while !search.done() {
             found.extend(search.poll());
@@ -409,7 +422,12 @@ mod tests {
         let files = Arc::new(files);
         for query in ["zzqx", "subduction", "mantle plume", "the"] {
             let began = std::time::Instant::now();
-            let mut search = start(files.clone(), None, Words::new(query).unwrap());
+            let mut search = start(
+                files.clone(),
+                None,
+                Words::new(query).unwrap(),
+                shared_text_of,
+            );
             let (mut n, mut total) = (0, 0);
             while !search.done() {
                 for f in search.poll() {

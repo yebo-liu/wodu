@@ -136,6 +136,8 @@ pub struct App {
     /// The files it found before, by where it looked, and where last.
     found: HashMap<Scope, Vec<crate::finder::rank::Entry>>,
     last_scope: Scope,
+    /// Where documents were looked for before `Ctrl-t` turned to conversations.
+    documents: Scope,
     library: crate::config::LibraryConfig,
     parser: VimParser,
     keymap: Keymap,
@@ -220,6 +222,7 @@ impl App {
             last_grep: None,
             found: HashMap::new(),
             last_scope: Scope::Library,
+            documents: Scope::Library,
             library: config.library.clone(),
             parser: VimParser::default(),
             keymap: config.build_keymap(),

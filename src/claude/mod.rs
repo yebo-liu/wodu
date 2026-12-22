@@ -120,6 +120,28 @@ fn look_through(home: PathBuf, here: Option<PathBuf>) -> Scan {
     Scan::of(receive, stop)
 }
 
+/// The conversations' texts, as documents show them, by where they are kept,
+/// and how long each file was: reading them all takes seconds, once.
+static TEXTS: Mutex<Option<Texts>> = Mutex::new(None);
+type Texts = HashMap<PathBuf, (u64, Arc<str>)>;
+
+/// What was said in the conversation kept at `path`, a paragraph to a line.
+pub fn text_of(path: &Path) -> Option<Arc<str>> {
+    let length = path.metadata().ok()?.len();
+    let known = |texts: &Option<Texts>| texts.as_ref()?.get(path).cloned();
+    match TEXTS.lock().ok().and_then(|t| known(&t)) {
+        Some((then, text)) if then == length => return Some(text),
+        _ => {}
+    }
+    let transcript = Transcript::read(path).ok()?;
+    let text: Arc<str> = transcript.markdown(&TimeZone::system()).into();
+    if let Ok(mut texts) = TEXTS.lock() {
+        let texts = texts.get_or_insert_default();
+        texts.insert(path.to_path_buf(), (length, text.clone()));
+    }
+    Some(text)
+}
+
 /// A time as the list shows it.
 pub fn clock(when: SystemTime) -> String {
     let when = jiff::Timestamp::try_from(when).ok();
@@ -374,6 +396,25 @@ mod tests {
             ]
         );
         assert!(titles(Some(other)).contains(&told("Go", "")));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn what_was_said_is_searched_and_grows() {
+        let home = claude_home("said", &[("/work", "aaaa1111", "Sowing")]);
+        let path = kept_in(&home.join("projects").join("-work")).remove(0);
+        let add = |line: &str| {
+            use std::io::Write;
+            let mut file = std::fs::File::options().append(true).open(&path).unwrap();
+            writeln!(file, "{line}").unwrap();
+        };
+        let has = |words: &str| text_of(&path).unwrap().contains(words);
+        assert!(has("Hello"));
+        assert!(!has("Sow the peas"));
+        add(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Sow the peas."}]}}"#,
+        );
+        assert!(has("Sow the peas"));
         std::fs::remove_dir_all(home).unwrap();
     }
 
