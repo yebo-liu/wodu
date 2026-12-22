@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - **Paths are links** in Markdown and in Claude Code's sessions: `f` and its letter (or `]u`, then `Enter`) opens `file:///Users/me/x.html`, `/Users/me/x.md` or `~/x.md:10` as it stands in the text or in code. Files that wodu reads open in wodu, others in their own app.
