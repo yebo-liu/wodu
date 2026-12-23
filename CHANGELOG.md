@@ -13,9 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A calmer look.** Headings and links share one accent colour, and the rest is told apart by weight, space and shades of the terminal's own text and background colours: main headings have a thin rule or air above them, lesser ones stand on their text, and the `■ ▶ ◦` marks before headings are gone. Bullets, citations, captions, table rules and borders step back; code stands on a soft panel. Terminals without 24-bit colour get fixed shades.
+- **A calmer look.** Headings, links and citations share one accent colour, and the rest is told apart by weight, space and shades of the terminal's own text and background colours: main headings have a thin rule or air above them, lesser ones stand on their text, and the `■ ▶ ◦` marks before headings are gone. Bullets, captions, table rules and borders step back; code stands on a soft panel. Terminals without 24-bit colour get fixed shades.
 - **The status bar** is one quiet line, with the mode's name in colour, and the scrollbar a thin mark.
 - **The text column is at most 100 columns wide** unless `max_width` says otherwise; `max_width = 0` fills the window as before.
+- **`y` copies at once** instead of waiting to see whether `yy` was meant. A quick second `y` still makes it `yy`.
 - **Lists of long items** have a blank line between the items.
 
 ### Fixed

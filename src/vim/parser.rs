@@ -15,8 +15,8 @@ use super::{
     ReviewMode, Scroll, TextObject, UiToggle, VisualKind, WindowCmd, YankTarget,
 };
 
-/// How long `y` waits for a second `y` before acting alone, as in Zotero
-/// Vim Plus.
+/// How soon a second `y` must follow the first to make `yy`, as in Zotero
+/// Vim Plus. The first `y` copies at once; a second one copies again.
 pub const Y_TIMEOUT: Duration = Duration::from_millis(800);
 
 /// A key that waits for one more key.
@@ -123,9 +123,9 @@ enum Action {
     Prefix(Prefix),
     /// `y` in cursor mode: start a yank, or `yy` when one is pending.
     Yank,
-    /// `y` in normal or visual mode: act alone after [`Y_TIMEOUT`], or as
-    /// `yy` when another `y` comes first.
-    YWait,
+    /// `y` in visual mode: copy the selection. In normal mode `y` copies the
+    /// selected item. The app turns a quick second `y` into `yy`.
+    YankSelection,
     /// `i`/`a` + `w W s p`.
     Object(TextObject),
 }
@@ -152,8 +152,6 @@ pub struct VimParser {
     keys: String,
     /// The table the pending sequence was read with.
     mode: Option<KeyMode>,
-    /// A `y` waiting for a second `y` (normal and visual mode).
-    y_wait: bool,
 }
 
 impl VimParser {
@@ -172,28 +170,6 @@ impl VimParser {
             _ => {}
         }
         self.mode = Some(mode);
-        if std::mem::take(&mut self.y_wait) {
-            match key {
-                Key::Char('y') if mode == KeyMode::Normal => {
-                    return self.finish(Command::YankItem { comment: true });
-                }
-                Key::Char('y') => {
-                    return self.finish(Command::Yank {
-                        target: YankTarget::Object(TextObject::Paragraph { around: false }),
-                        count: None,
-                    });
-                }
-                // Another key drops the `y` and means what it means alone.
-                _ => {
-                    self.keys.clear();
-                    match key {
-                        Key::Char(' ') => self.keys.push_str("SPC "),
-                        Key::Char(c) => self.keys.push(c),
-                        _ => {}
-                    }
-                }
-            }
-        }
         let action = match self.prefix.take() {
             Some(prefix) => complete(prefix, key, mode),
             None => {
@@ -213,29 +189,7 @@ impl VimParser {
 
     /// True when no count or prefix is pending.
     pub fn is_idle(&self) -> bool {
-        self.count.is_none() && self.yank.is_none() && self.prefix.is_none() && !self.y_wait
-    }
-
-    /// True while a `y` waits to see whether a second `y` follows.
-    pub fn flushable(&self) -> bool {
-        self.y_wait
-    }
-
-    /// The command a waiting `y` stands for once [`Y_TIMEOUT`] has passed:
-    /// the selected item (normal mode) or the selection (visual mode).
-    pub fn flush(&mut self) -> Option<Command> {
-        if !self.y_wait {
-            return None;
-        }
-        let mode = self.mode;
-        self.reset();
-        Some(match mode {
-            Some(KeyMode::Visual) => Command::Yank {
-                target: YankTarget::Selection,
-                count: None,
-            },
-            _ => Command::YankItem { comment: false },
-        })
+        self.count.is_none() && self.yank.is_none() && self.prefix.is_none()
     }
 
     /// What the next key would complete, for the which-key panel: the pending
@@ -255,7 +209,6 @@ impl VimParser {
         self.prefix = None;
         self.keys.clear();
         self.mode = None;
-        self.y_wait = false;
     }
 
     /// The digit `key` adds to the count: `1`-`9` always, `0` only once a count has started.
@@ -299,12 +252,10 @@ impl VimParser {
                 });
                 self.pending()
             }
-            Action::YWait if !yanking => {
-                self.count = None;
-                self.y_wait = true;
-                self.pending()
-            }
-            Action::YWait => self.ignore(),
+            Action::YankSelection => self.finish(Command::Yank {
+                target: YankTarget::Selection,
+                count: None,
+            }),
             Action::Prefix(prefix) if !yanking || prefix.ends_in_target() => {
                 self.prefix = Some(prefix);
                 self.pending()
@@ -366,7 +317,7 @@ fn normal_key(key: Key, count: Option<usize>) -> Option<Action> {
             '\'' => Pre(Prefix::Quote { exact: false }),
             '`' => Pre(Prefix::Quote { exact: true }),
             'd' => Pre(Prefix::Delete),
-            'y' => Action::YWait,
+            'y' => Action::Command(Command::YankItem { comment: false }),
             'v' => Cmd(Command::Visual(VisualKind::Char)),
             'c' => Cmd(Command::EnterCursor),
             'C' => Cmd(Command::Flash { visual: false }),
@@ -481,7 +432,7 @@ fn cursor_key(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Op
             'R' => Cmd(Command::ToggleSidebar),
             'K' => Cmd(Command::Popup),
 
-            'y' if visual => Action::YWait,
+            'y' if visual => Action::YankSelection,
             'y' => Action::Yank,
             'o' if visual => Cmd(Command::SwapVisualEnds),
             'o' => Cmd(Command::ToggleOutline),
@@ -1107,8 +1058,8 @@ mod tests {
 
     #[test]
     fn visual_keys() {
-        assert!(matches!(last_v("y"), Feed::Pending(_)));
-        assert!(matches!(last_v("3y"), Feed::Pending(_)));
+        assert_eq!(last_v("y"), yank(YankTarget::Selection, None));
+        assert_eq!(last_v("3y"), yank(YankTarget::Selection, None));
         assert_eq!(last_v("o"), cmd(Command::SwapVisualEnds));
         assert_eq!(
             last_v("ip"),
@@ -1325,52 +1276,12 @@ mod tests {
     }
 
     #[test]
-    fn y_waits_for_a_second_y() {
-        let mut p = VimParser::default();
-        assert!(matches!(
-            p.feed(key('y'), KeyMode::Normal),
-            Feed::Pending(_)
-        ));
-        assert!(p.flushable());
-        assert_eq!(p.flush(), Some(Command::YankItem { comment: false }));
-        assert!(p.is_idle());
-        assert_eq!(p.flush(), None);
+    fn y_copies_at_once() {
         assert_eq!(
-            last_in(KeyMode::Normal, "yy"),
-            cmd(Command::YankItem { comment: true })
+            last_in(KeyMode::Normal, "y"),
+            cmd(Command::YankItem { comment: false })
         );
-        // Another key drops the `y` and runs as itself, counts included.
-        let mut p = VimParser::default();
-        p.feed(key('y'), KeyMode::Normal);
-        assert_eq!(
-            p.feed(key('j'), KeyMode::Normal),
-            sc(Scroll::LineDown, None)
-        );
-        assert!(!p.flushable());
-        let mut p = VimParser::default();
-        p.feed(key('y'), KeyMode::Normal);
-        p.feed(key('3'), KeyMode::Normal);
-        assert_eq!(
-            p.feed(key('j'), KeyMode::Normal),
-            sc(Scroll::LineDown, Some(3))
-        );
-        // Visual: `y` alone copies the selection, `yy` the paragraph.
-        let mut p = VimParser::default();
-        p.feed(key('y'), KeyMode::Visual);
-        assert_eq!(
-            p.flush(),
-            Some(Command::Yank {
-                target: YankTarget::Selection,
-                count: None
-            })
-        );
-        assert_eq!(
-            last_v("yy"),
-            yank(
-                YankTarget::Object(TextObject::Paragraph { around: false }),
-                None
-            )
-        );
+        assert_eq!(last_v("y"), yank(YankTarget::Selection, None));
         // Cursor mode keeps Vim's operator.
         assert_eq!(last("yy"), yank(YankTarget::Line, None));
     }

@@ -151,6 +151,29 @@ fn long(name: &str) -> Document {
 }
 
 #[test]
+fn y_copies_at_once_and_a_second_y_makes_it_yy() {
+    let copied = |s: &Screen| s.app.message.clone().unwrap_or_default();
+    let mut s = Screen::with(vec![doc(vec![para("alpha beta gamma")])]);
+    // Nothing selected: the paragraph.
+    s.keys("y");
+    assert_eq!(copied(&s), "16 characters copied");
+    // A selection, then its whole paragraph.
+    s.keys("jve");
+    s.keys("y");
+    assert_eq!(copied(&s), "5 characters yanked");
+    s.keys("y");
+    assert_eq!(copied(&s), "16 characters yanked");
+    // Too late for `yy`, or after another key: a new `y`.
+    s.keys("jvey");
+    let (at, _) = s.app.last_y.as_mut().unwrap();
+    *at -= crate::vim::Y_TIMEOUT;
+    s.keys("y");
+    assert_eq!(copied(&s), "16 characters copied");
+    s.keys("jveyjy");
+    assert_eq!(copied(&s), "16 characters copied");
+}
+
+#[test]
 fn one_document_has_no_tab_bar() {
     let s = Screen::with(vec![long("a")]);
     assert!(s.rows()[0].contains("Start"), "{}", s.rows()[0]);

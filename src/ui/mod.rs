@@ -48,9 +48,12 @@ use crate::{
     document::*,
     keymap::{Action, KeyBinding, Keymap, KeymapPreset},
     layout::{DocLayout, LayoutOptions, Pos, Query, TextPos},
-    reader::{Mode, Outcome, ReaderState},
+    reader::{select, Mode, Outcome, ReaderState},
     state::{DocumentState, StateManager, Tabs},
-    vim::{hints, Command, Feed, LeaderCmd, Motion, PendingKind, Scroll, VimParser},
+    vim::{
+        hints, Command, Feed, LeaderCmd, Motion, PendingKind, Scroll, TextObject, VimParser,
+        YankTarget,
+    },
     widgets::Panel,
     Cli,
 };
@@ -63,6 +66,15 @@ use tab::{DocTab, Look};
 /// The file in front is looked at this often, to read it again when it
 /// changed.
 const LOOK_EVERY: Duration = Duration::from_millis(900);
+
+/// What a second `y` right after the first copies.
+#[derive(Debug)]
+enum SecondY {
+    /// The selected item again, a comment without its author.
+    Item,
+    /// This text: the paragraph the selection ended in.
+    Paragraph(String),
+}
 
 /// Length of an animated page move.
 const ANIMATION: Duration = Duration::from_millis(100);
@@ -180,8 +192,8 @@ pub struct App {
     which_key_delay: Duration,
     /// When the pending key sequence started waiting, for which-key.
     pending_since: Option<Instant>,
-    /// When a `y` started waiting for a second `y`.
-    y_since: Option<Instant>,
+    /// The `y` that just copied, for a second one to make it `yy`.
+    last_y: Option<(Instant, SecondY)>,
     /// The which-key panel is showing.
     show_hints: bool,
 }
@@ -255,7 +267,7 @@ impl App {
             which_key: config.display.which_key(),
             which_key_delay: Duration::from_millis(config.display.which_key_delay()),
             pending_since: None,
-            y_since: None,
+            last_y: None,
             show_hints: false,
         }
     }
@@ -455,37 +467,21 @@ impl App {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> bool {
-        let quit = self.handle_key_inner(key);
+        let second = self.last_y.take().filter(|(at, _)| {
+            key.code == KeyCode::Char('y')
+                && key.modifiers.is_empty()
+                && at.elapsed() < crate::vim::Y_TIMEOUT
+        });
+        let quit = match second {
+            Some((_, second)) => self.handle_outcome(match second {
+                SecondY::Item => Outcome::App(Command::YankItem { comment: true }),
+                SecondY::Paragraph(text) => Outcome::Yank(text),
+            }),
+            None => self.handle_key_inner(key),
+        };
         self.sync_layout();
         self.update_hint_timer();
-        if !self.parser.flushable() {
-            self.y_since = None;
-        } else if self.y_since.is_none() {
-            self.y_since = Some(Instant::now());
-        }
         quit
-    }
-
-    /// Time left before a waiting `y` acts alone.
-    fn y_wait(&self) -> Option<Duration> {
-        self.y_since
-            .map(|since| crate::vim::Y_TIMEOUT.saturating_sub(since.elapsed()))
-    }
-
-    /// A `y` waited long enough: act as `y` alone.
-    fn flush_y(&mut self) -> bool {
-        self.y_since = None;
-        self.pending.clear();
-        self.update_hint_timer();
-        match self.parser.flush() {
-            Some(cmd) => {
-                let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
-                let quit = self.handle_outcome(outcome);
-                self.sync_layout();
-                quit
-            }
-            None => false,
-        }
     }
 
     fn handle_key_inner(&mut self, key: KeyEvent) -> bool {
@@ -566,6 +562,25 @@ impl App {
         self.handle_outcome(outcome)
     }
 
+    /// What another `y` right after `cmd` copies: the comment alone, or the
+    /// whole paragraph the selection ends in.
+    fn second_y(&self, cmd: Command) -> Option<SecondY> {
+        match cmd {
+            Command::YankItem { comment: false } => Some(SecondY::Item),
+            Command::Yank {
+                target: YankTarget::Selection,
+                ..
+            } => {
+                let l = &self.tab.layout;
+                let at = l.text_pos(self.tab.reader.cursor);
+                let paragraph = TextObject::Paragraph { around: false };
+                let (a, b) = select::object_range(l, at, paragraph)?;
+                Some(SecondY::Paragraph(select::text(l, a, b)))
+            }
+            _ => None,
+        }
+    }
+
     /// A key of the vim preset, whatever the user has bound it to; true
     /// means quit.
     pub(super) fn vim_key(&mut self, key: KeyEvent) -> bool {
@@ -576,6 +591,8 @@ impl App {
             }
             Feed::Command(cmd) => {
                 self.pending.clear();
+                // Read before `cmd` ends the selection.
+                self.last_y = self.second_y(cmd).map(|second| (Instant::now(), second));
                 let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
                 // At the end of this document's jumps, or in one with no text
                 // to jump in: on to the next document.
@@ -705,6 +722,9 @@ impl App {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent) {
+        if !matches!(mouse.kind, MouseEventKind::Moved) {
+            self.last_y = None;
+        }
         self.tab.anim = None;
         let choosing = self.picker.is_some()
             || self.finder.is_some()
@@ -1114,7 +1134,7 @@ where
                 // To see when the file changes.
                 false => LOOK_EVERY,
             });
-            [app.hint_wait(), app.y_wait(), look_in]
+            [app.hint_wait(), look_in]
                 .into_iter()
                 .flatten()
                 .min()
@@ -1123,12 +1143,6 @@ where
         if !event::poll(wait)? {
             if app.hint_wait().is_some_and(|w| w.is_zero()) {
                 app.show_hints = true;
-                dirty = true;
-            }
-            if app.y_wait().is_some_and(|w| w.is_zero()) {
-                if app.flush_y() {
-                    return Ok(());
-                }
                 dirty = true;
             }
             continue;

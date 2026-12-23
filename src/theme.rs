@@ -87,7 +87,7 @@ impl Background {
         }
     }
 
-    /// Headings, links and what is chosen. Plain blue is hard to read on
+    /// Headings, links, citations and what is chosen. Plain blue is hard to read on
     /// black in many terminals.
     pub fn accent(self) -> Color {
         match self {
@@ -96,7 +96,7 @@ impl Background {
         }
     }
 
-    /// Text that stands back: citations, captions, bullets, labels.
+    /// Text that stands back: captions, bullets, labels.
     pub fn muted(self) -> Color {
         self.shade(0.62, Color::DarkGray, Color::DarkGray)
     }

@@ -47,7 +47,8 @@ pub fn run_style(f: &TextFormatting, color: bool) -> Style {
 /// `style` with the review marks of `meta`: insertions underlined, deletions
 /// struck through, and with colour: insertions green, deletions red,
 /// commented text on a dim yellow background, links in the accent colour and
-/// underlined, citations and tags standing back, code on a fill.
+/// underlined, citations in the accent colour, tags standing back, code on a
+/// fill.
 pub fn review_style(
     mut style: Style,
     meta: &RunMeta,
@@ -75,13 +76,8 @@ pub fn review_style(
             style = style.fg(background.accent());
         }
     }
-    if color && meta.change.is_none() {
-        if meta.citation.is_some() {
-            style = style.fg(background.muted());
-        }
-        if meta.note.is_some() {
-            style = style.fg(background.accent());
-        }
+    if color && meta.change.is_none() && (meta.citation.is_some() || meta.note.is_some()) {
+        style = style.fg(background.accent());
     }
     if color && !meta.comments.is_empty() {
         style = style.bg(background.comment());
