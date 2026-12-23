@@ -493,6 +493,10 @@ const VIM_HELP: &[(&str, &str)] = &[
         "o opens it: j k choose, l show, Enter go, Esc to the text, o close",
     ),
     (
+        "",
+        "h folds the heading, l opens it   M folds all, R opens all",
+    ),
+    (
         "Review",
         "]v [v next change, comment or note   Space f v the list of them all",
     ),

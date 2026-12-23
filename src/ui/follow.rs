@@ -199,6 +199,8 @@ impl App {
         tab.seat = old.seat;
         tab.sidebar = old.sidebar.take();
         tab.last_picker = old.last_picker.take();
+        tab.outline_folds =
+            super::outline::moved_folds(&old.outline, &old.outline_folds, &tab.outline);
         let last = tab.outline.len().checked_sub(1);
         tab.outline_bar = old.outline_bar.take().zip(last).map(|(mut o, last)| {
             o.selected = o.selected.min(last);

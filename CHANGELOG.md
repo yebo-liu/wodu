@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
+- **Headings fold in the outline**: `h` folds one and `l` opens it, `M` folds all and `R` opens all, as in Zotero Vim Plus; `zc` `zo` `za` `zM` `zR` work there too. A folded heading says how many it hides.
 
 ### Changed
 

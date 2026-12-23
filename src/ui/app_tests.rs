@@ -996,9 +996,53 @@ fn h_in_the_outline_is_not_help() {
     let mut s = Screen::with(vec![sections()]);
     s.keys("ojh");
     assert!(!s.app.show_help && s.app.outline_focused());
-    assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 1);
     s.keys("?");
     assert!(s.app.show_help);
+}
+
+#[test]
+fn headings_fold_in_the_outline() {
+    let mut s = Screen::with(vec![sections()]);
+    let selected = |s: &Screen| s.app.tab.outline_bar.as_ref().unwrap().selected;
+    // From a lesser heading, the one it is under folds.
+    s.keys("ojh");
+    assert_eq!(selected(&s), 0);
+    assert!(s.text().contains("Part 0 +1") && !s.text().contains("  Detail 0"));
+    s.keys("j");
+    assert_eq!(selected(&s), 2);
+    // `l` opens it, and shows it.
+    s.keys("kl");
+    assert!(s.text().contains("  Detail 0") && s.app.outline_focused());
+    // All of them, from inside one; the same keys as in the text.
+    for (fold, unfold) in [("M", "R"), ("zM", "zR")] {
+        s.keys("jjj");
+        s.keys(fold);
+        assert_eq!(selected(&s), 2);
+        assert!(s.text().contains("Part 5 +1") && !s.text().contains("  Detail"));
+        s.keys(unfold);
+        assert!(s.text().contains("  Detail 5"));
+        s.keys("gg");
+    }
+    s.keys("za");
+    assert!(s.text().contains("Part 0 +1"));
+    s.keys("zazczo");
+    assert!(!s.text().contains("Part 0 +1"));
+    // Reading on in a fold marks the fold, which outlives the outline.
+    s.keys("M\r]s]s]s");
+    assert_eq!(selected(&s), 2);
+    s.keys("oo");
+    s.keys("o");
+    assert!(s.text().contains("Part 1 +1"));
+    // A click counts the rows that show.
+    s.keys("\x1b");
+    s.app.handle_event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 3,
+        row: 3,
+        modifiers: KeyModifiers::NONE,
+    }));
+    s.draw();
+    assert!(s.text().contains("text 2.1"), "{}", s.text());
 }
 
 #[test]

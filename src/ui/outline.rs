@@ -1,6 +1,8 @@
 //! The outline: the document's headings in a sidebar left of the text. It
 //! follows the reading, and takes the keys when a heading is to be chosen.
 
+use std::collections::BTreeSet;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Position, Rect},
@@ -12,7 +14,7 @@ use ratatui::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::{binding, App};
-use crate::keymap::Action;
+use crate::{document::OutlineItem, keymap::Action};
 
 /// Columns of the outline when the screen is wide enough.
 const WIDTH: u16 = 36;
@@ -29,7 +31,9 @@ pub struct Outline {
     pub selected: usize,
     /// `Ctrl-w` typed, waiting for its window key.
     ctrl_w: bool,
-    /// The first heading on screen.
+    /// `z` typed, waiting for its fold key.
+    z: bool,
+    /// The first row on screen, counting the headings no fold hides.
     offset: usize,
     /// It was drawn without the text beside it.
     alone: bool,
@@ -46,6 +50,67 @@ fn width(total: u16) -> u16 {
     } else {
         w
     }
+}
+
+/// The heading after the last one under heading `i`.
+fn end(items: &[OutlineItem], i: usize) -> usize {
+    let after = items[i + 1..].iter();
+    let under = after.take_while(|item| item.level > items[i].level);
+    i + 1 + under.count()
+}
+
+/// The heading that heading `i` is under.
+fn parent(items: &[OutlineItem], i: usize) -> Option<usize> {
+    items[..i]
+        .iter()
+        .rposition(|item| item.level < items[i].level)
+}
+
+/// The headings no fold hides.
+fn shown(items: &[OutlineItem], folds: &BTreeSet<usize>) -> Vec<usize> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < items.len() {
+        rows.push(i);
+        i = match folds.contains(&i) {
+            true => end(items, i),
+            false => i + 1,
+        };
+    }
+    rows
+}
+
+/// The row of heading `i`, or of the fold it is in.
+fn row_of(rows: &[usize], i: usize) -> usize {
+    rows.partition_point(|&row| row <= i).saturating_sub(1)
+}
+
+/// The headings to fold for a list of the main ones. A title that all the
+/// others are under stays open: alone it would say nothing.
+fn all_folds(items: &[OutlineItem]) -> BTreeSet<usize> {
+    let title = !items.is_empty() && end(items, 0) == items.len();
+    (usize::from(title)..items.len())
+        .filter(|&i| end(items, i) > i + 1)
+        .collect()
+}
+
+/// The folds of `old` in `new`, the headings of the same file read again.
+pub(super) fn moved_folds(
+    old: &[OutlineItem],
+    folds: &BTreeSet<usize>,
+    new: &[OutlineItem],
+) -> BTreeSet<usize> {
+    let same = |a: &OutlineItem, b: &OutlineItem| a.level == b.level && a.title == b.title;
+    folds
+        .iter()
+        .filter_map(|&i| {
+            // The third "Methods" is the third one again.
+            let item = old.get(i)?;
+            let nth = old[..i].iter().filter(|other| same(other, item)).count();
+            let mut alike = (0..new.len()).filter(|&j| same(&new[j], item));
+            alike.nth(nth)
+        })
+        .collect()
 }
 
 impl App {
@@ -69,7 +134,8 @@ impl App {
             self.message = Some("No headings in this document".into());
             return;
         }
-        let here = self.heading_here();
+        let rows = shown(&self.tab.outline, &self.tab.outline_folds);
+        let here = rows[row_of(&rows, self.heading_here())];
         let o = self.tab.outline_bar.get_or_insert_default();
         o.focused = true;
         o.selected = here;
@@ -96,9 +162,54 @@ impl App {
     }
 
     fn outline_move(&mut self, by: isize) {
-        let last = self.tab.outline.len().saturating_sub(1);
+        let rows = shown(&self.tab.outline, &self.tab.outline_folds);
         if let Some(o) = &mut self.tab.outline_bar {
-            o.selected = o.selected.saturating_add_signed(by).min(last);
+            let row = row_of(&rows, o.selected).saturating_add_signed(by);
+            o.selected = rows[row.min(rows.len() - 1)];
+        }
+    }
+
+    /// Fold the chosen heading, or the one it is under when it has nothing
+    /// to fold.
+    fn outline_fold(&mut self) {
+        let items = &self.tab.outline;
+        let Some(o) = &mut self.tab.outline_bar else {
+            return;
+        };
+        let i = o.selected;
+        let open = end(items, i) > i + 1 && !self.tab.outline_folds.contains(&i);
+        if let Some(i) = if open { Some(i) } else { parent(items, i) } {
+            self.tab.outline_folds.insert(i);
+            o.selected = i;
+        }
+    }
+
+    fn outline_unfold(&mut self) {
+        if let Some(o) = &self.tab.outline_bar {
+            self.tab.outline_folds.remove(&o.selected);
+        }
+    }
+
+    fn outline_fold_all(&mut self) {
+        self.tab.outline_folds = all_folds(&self.tab.outline);
+        self.outline_move(0);
+    }
+
+    /// The key after `z`, the same as in the text.
+    fn outline_z(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Char('c') => self.outline_fold(),
+            KeyCode::Char('o') => self.outline_unfold(),
+            KeyCode::Char('a') => {
+                let o = self.tab.outline_bar.as_ref();
+                match o.is_some_and(|o| self.tab.outline_folds.contains(&o.selected)) {
+                    true => self.outline_unfold(),
+                    false => self.outline_fold(),
+                }
+            }
+            KeyCode::Char('M') => self.outline_fold_all(),
+            KeyCode::Char('R') => self.tab.outline_folds.clear(),
+            _ => {}
         }
     }
 
@@ -123,25 +234,36 @@ impl App {
             }
             return true;
         }
+        if std::mem::take(&mut o.z) {
+            self.outline_z(key.code);
+            return true;
+        }
         match key.code {
             KeyCode::Enter => {
                 let chosen = o.selected;
                 self.goto_outline(chosen);
             }
             // The text goes there, and the keys stay: for looking through.
+            // What is folded under it opens.
             KeyCode::Char('l') | KeyCode::Right if !ctrl => {
                 let chosen = o.selected;
                 // Alone in a narrow window, it would hide what it shows.
                 if o.alone {
                     self.leave_outline();
                 }
+                self.outline_unfold();
                 self.show_heading(chosen);
             }
             KeyCode::Esc => o.focused = false,
             KeyCode::Char('w') if ctrl => o.ctrl_w = true,
             KeyCode::Char('l') if ctrl => o.focused = false,
-            // Beside `j` `k` `l` it is a slip, not the plain keys' help.
-            KeyCode::Char('h') if ctrl || self.vim => {}
+            KeyCode::Char('h') if ctrl => {}
+            // `h`, `l`, `M` and `R` as in the outline of Zotero Vim Plus.
+            KeyCode::Char('h') if self.vim => self.outline_fold(),
+            KeyCode::Left => self.outline_fold(),
+            KeyCode::Char('M') if self.vim => self.outline_fold_all(),
+            KeyCode::Char('R') if self.vim => self.tab.outline_folds.clear(),
+            KeyCode::Char('z') if self.vim && !ctrl => o.z = true,
             KeyCode::Char('?') if self.vim => self.show_help = true,
             KeyCode::Char('q') => self.tab.outline_bar = None,
             KeyCode::Char(' ' | ':' | '/') if self.vim && !ctrl => {
@@ -207,8 +329,9 @@ impl App {
         };
         // Inside the border.
         let inside = y > o.area.y && y + 1 < o.area.bottom();
-        let index = o.offset + usize::from(y.saturating_sub(o.area.y + 1));
-        if inside && index < self.tab.outline.len() {
+        let row = o.offset + usize::from(y.saturating_sub(o.area.y + 1));
+        let rows = shown(&self.tab.outline, &self.tab.outline_folds);
+        if let Some(&index) = rows.get(row).filter(|_| inside) {
             self.goto_outline(index);
         }
     }
@@ -245,7 +368,10 @@ impl App {
     }
 
     pub(super) fn draw_outline(&mut self, f: &mut Frame, area: Rect, alone: bool) {
-        let here = self.heading_here();
+        let headings = shown(&self.tab.outline, &self.tab.outline_folds);
+        let Some(&here) = headings.get(row_of(&headings, self.heading_here())) else {
+            return;
+        };
         let background = self.background;
         let Some(o) = &mut self.tab.outline_bar else {
             return;
@@ -268,22 +394,29 @@ impl App {
             .title(Span::styled(" Outline ", crate::theme::title(o.focused)));
         let inner = block.inner(area);
         let rows = inner.height as usize;
-        o.offset = if o.selected < o.offset {
-            o.selected
+        let selected = row_of(&headings, o.selected);
+        // Folding may leave less than fills the screen.
+        let offset = o.offset.min(headings.len().saturating_sub(rows));
+        o.offset = if selected < offset {
+            selected
         } else {
-            o.offset.max((o.selected + 1).saturating_sub(rows))
+            offset.max((selected + 1).saturating_sub(rows))
         };
         let top = self.tab.outline.iter().map(|i| i.level).min().unwrap_or(1);
-        let items: Vec<ListItem> = self
-            .tab
-            .outline
+        let items: Vec<ListItem> = headings
             .iter()
-            .enumerate()
             .skip(o.offset)
             .take(rows)
-            .map(|(i, item)| {
+            .map(|&i| {
+                let item = &self.tab.outline[i];
                 let indent = "  ".repeat(usize::from(item.level - top).min(6));
-                let room = (inner.width as usize).saturating_sub(indent.width());
+                // How many headings a fold hides.
+                let hidden = match self.tab.outline_folds.contains(&i) {
+                    true => format!(" +{}", end(&self.tab.outline, i) - i - 1),
+                    false => String::new(),
+                };
+                let taken = indent.width() + hidden.width();
+                let room = (inner.width as usize).saturating_sub(taken);
                 let style = match i == here {
                     true => Style::default().add_modifier(Modifier::BOLD),
                     false => Style::default(),
@@ -291,13 +424,14 @@ impl App {
                 ListItem::new(Line::from(vec![
                     Span::raw(indent),
                     Span::styled(cut(&item.title, room), style),
+                    Span::styled(hidden, crate::theme::muted()),
                 ]))
             })
             .collect();
         let list = List::new(items)
             .block(block)
             .highlight_style(background.selection(o.focused));
-        let mut state = ListState::default().with_selected(Some(o.selected - o.offset));
+        let mut state = ListState::default().with_selected(Some(selected - o.offset));
         f.render_stateful_widget(list, area, &mut state);
     }
 }
@@ -335,6 +469,43 @@ mod tests {
         assert_eq!(width(62), 22);
         assert_eq!(width(61), 0);
         assert_eq!(width(0), 0);
+    }
+
+    fn items(levels: &[u8]) -> Vec<OutlineItem> {
+        let titled = |(i, &level): (usize, &u8)| OutlineItem {
+            title: format!("{}", i % 3),
+            level,
+            element_index: i,
+        };
+        levels.iter().enumerate().map(titled).collect()
+    }
+
+    #[test]
+    fn folds_hide_what_is_under_a_heading() {
+        let o = items(&[1, 2, 3, 2, 1, 1, 2]);
+        assert_eq!(shown(&o, &[0].into()), [0, 4, 5, 6]);
+        assert_eq!(shown(&o, &[1, 5].into()), [0, 1, 3, 4, 5]);
+        assert_eq!(all_folds(&o), [0, 1, 5].into());
+        assert_eq!((parent(&o, 3), parent(&o, 4)), (Some(0), None));
+        // Heading 2 is in the fold on row 0.
+        assert_eq!(row_of(&[0, 4, 5, 6], 2), 0);
+        assert_eq!(row_of(&[0, 4, 5, 6], 5), 2);
+        // A title over everything stays open.
+        assert_eq!(all_folds(&items(&[1, 2, 3, 2])), [1].into());
+        assert!(all_folds(&items(&[1, 1])).is_empty() && all_folds(&[]).is_empty());
+    }
+
+    #[test]
+    fn folds_follow_their_headings_when_the_file_changes() {
+        let old = items(&[1, 1, 1, 1, 1]);
+        // "0" and "1" come twice; the first "0" is gone.
+        let new = &old[1..];
+        let folds = |f: &[usize]| f.iter().copied().collect::<BTreeSet<_>>();
+        assert_eq!(
+            moved_folds(&old, &folds(&[1, 2, 4]), new),
+            folds(&[0, 1, 3])
+        );
+        assert_eq!(moved_folds(&old, &folds(&[3]), new), folds(&[]));
     }
 
     #[test]

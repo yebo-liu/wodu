@@ -1,6 +1,7 @@
 //! Tabs: what each open document keeps to itself, moving between documents,
 //! and the bar that names them.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ratatui::{
@@ -60,6 +61,9 @@ pub struct DocTab {
     /// The outline sidebar, when it is open.
     pub(super) outline_bar: Option<Outline>,
     pub(super) outline: Vec<OutlineItem>,
+    /// The headings folded in the outline, by their place in it. The text
+    /// has its own folds.
+    pub(super) outline_folds: BTreeSet<usize>,
     pub(super) anim: Option<Animation>,
     pub(super) figures: Figures,
     pub(super) startup: Option<Startup>,
@@ -131,6 +135,7 @@ impl DocTab {
             look: None,
             reader,
             outline_bar: None,
+            outline_folds: BTreeSet::new(),
             anim: None,
             figures,
             startup: Some(startup),

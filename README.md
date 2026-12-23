@@ -277,7 +277,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | Keys | Action |
 |------|--------|
 | `Space /` | All keys |
-| `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `Esc` back to the text, `o` or `q` closes it |
+| `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `h` folds it (`l` opens it), `M` folds all and `R` opens all (or `zc` `zo` `za` `zM` `zR` as in the text), `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
 | `Space f` + key | Files: `f` in the library, `b` in this folder, `s` `S` search inside them, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` `v` sidebar on changes, comments, or both with the notes, `t` light or dark theme |
