@@ -161,6 +161,8 @@ fn y_copies_at_once_and_a_second_y_makes_it_yy() {
     s.keys("jve");
     s.keys("y");
     assert_eq!(copied(&s), "5 characters yanked");
+    // Drawing may take long on a busy computer.
+    s.app.last_y.as_mut().unwrap().0 = Instant::now();
     s.keys("y");
     assert_eq!(copied(&s), "16 characters yanked");
     // Too late for `yy`, or after another key: a new `y`.

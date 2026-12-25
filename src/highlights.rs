@@ -101,9 +101,10 @@ impl Highlight {
     pub fn new(l: &DocLayout, start: TextPos, end: TextPos, ink: Ink) -> Option<Self> {
         let mut first = None;
         let mut last = TextPos::default();
-        for block in start.block..=end.block.min(l.blocks.len().checked_sub(1)?) {
+        let blocks = l.blocks.iter().enumerate().take(end.block + 1);
+        for (block, b) in blocks.skip(start.block) {
             let from = if block == start.block { start.ch } else { 0 };
-            let chars = &l.blocks[block].chars;
+            let chars = &b.chars;
             let to = if block == end.block {
                 (end.ch + 1).min(chars.len())
             } else {
