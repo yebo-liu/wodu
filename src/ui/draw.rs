@@ -66,6 +66,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.tab.popup.is_some() {
         app.draw_popup(f, app.text_area);
     }
+    if app.note.is_some() {
+        app.draw_note(f, app.text_area);
+    }
 
     if app.picker.is_some() {
         app.draw_picker(f, rows[0]);
@@ -122,6 +125,10 @@ fn item_range(app: &App) -> Option<(Pos, Pos, VisualKind)> {
     }
     let l = &app.tab.layout;
     let (sel, anchors) = app.tab.reader.selected(l)?;
+    // A highlight shows it by its colour.
+    if app.own_selected().is_some() {
+        return None;
+    }
     Some(match anchors.first() {
         Some(a) => (l.screen_pos(a.start), l.screen_pos(a.end), VisualKind::Char),
         None => {
@@ -239,6 +246,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         matches,
         current,
         selection: r.selection().or_else(|| item_range(app)),
+        own: app.own_selected().map(|(a, _)| a.id),
         labels: &labels,
         background: app.background,
     };
@@ -278,6 +286,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         || app.finder.is_some()
         || app.grep.is_some()
         || app.tab_list.is_some()
+        || app.note.is_some()
         || app.outline_focused();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
     if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
@@ -294,6 +303,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         _ if app.finder.is_some() => (" FIND ", Color::Cyan),
         _ if app.grep.is_some() => (" SEARCH ", Color::Cyan),
         _ if app.tab_list.is_some() => (" TABS ", Color::Cyan),
+        _ if app.note.is_some() => (" NOTE ", Color::Yellow),
         (true, _) => (" OUTLINE ", Color::Green),
         (
             _,
@@ -414,7 +424,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
-        "]s [s heading   ]f [f figure   ]t [t table   ]a [a comment",
+        "]s [s heading   ]f [f figure   ]t [t table   ]a [a comment, highlight",
     ),
     (
         "",
@@ -447,6 +457,14 @@ const VIM_HELP: &[(&str, &str)] = &[
     (
         "",
         "C V jump by label to cursor / selection   giw gi( gi\" in a selection",
+    ),
+    (
+        "Highlight",
+        "select, then zy yellow  zr red  zg green  zb blue  zp zm zo zs   za + note",
+    ),
+    (
+        "",
+        "]a selects one: Enter note, zy zr… colour, dd remove   :highlights copies",
     ),
     (
         "Fold",

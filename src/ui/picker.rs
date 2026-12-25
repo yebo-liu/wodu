@@ -319,6 +319,17 @@ fn comment_item(doc: &Document, l: &DocLayout, a: &Anchor) -> Option<PickItem> {
     ))
 }
 
+/// One of the reader's highlights: its note and what it is about, or only
+/// that.
+fn own_item(l: &DocLayout, a: &Anchor) -> Option<PickItem> {
+    let h = l.own.get(a.id)?;
+    let (label, detail) = match h.note.is_empty() {
+        true => (h.words(), String::new()),
+        false => (one_line(&h.note), h.words()),
+    };
+    Some(PickItem::new(a.start, label, detail))
+}
+
 fn note_item(doc: &Document, a: &Anchor) -> Option<PickItem> {
     let n = doc.notes.get(a.id)?;
     Some(PickItem::new(
@@ -373,8 +384,14 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
                 })
             })
             .collect(),
-        PickKind::Comments => anchors(AnchorKind::Comment)
-            .filter_map(|a| comment_item(doc, l, a))
+        PickKind::Comments => l
+            .anchors
+            .iter()
+            .filter_map(|a| match a.kind {
+                AnchorKind::Comment => comment_item(doc, l, a),
+                AnchorKind::Own => own_item(l, a),
+                _ => None,
+            })
             .collect(),
         PickKind::Notes => anchors(AnchorKind::Note)
             .filter_map(|a| note_item(doc, a))
@@ -386,6 +403,7 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
                 let item = match a.kind {
                     AnchorKind::Comment => comment_item(doc, l, a),
                     AnchorKind::Note => note_item(doc, a),
+                    AnchorKind::Own => own_item(l, a),
                     AnchorKind::Insert | AnchorKind::Delete => Some(PickItem::new(
                         a.start,
                         one_line(&changed_text(l, a)),
@@ -394,7 +412,7 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
                     AnchorKind::Citation | AnchorKind::Link => None,
                 }?;
                 // Say what each one is, so that typing "comment" lists those.
-                let (sign, name, _) = kind_name(doc, a);
+                let (sign, name, _) = kind_name(doc, l, a);
                 // A note's number is its sign.
                 let text = item.label.strip_prefix(&sign).unwrap_or(&item.label);
                 let label = format!("{sign} {name}  {}", text.trim_start());

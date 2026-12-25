@@ -158,6 +158,20 @@ Notes are looked up as Obsidian does: from the vault's root (the nearest folder 
 
 A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
 
+## Your own highlights and notes
+
+Select text with `v`, `V` or the mouse, then press `zy` to highlight it, or `za` to write a note too. It works in everything wodu opens, and never changes the document.
+
+| Keys | Action |
+|------|--------|
+| `zy` `zr` `zg` `zb` `zp` `zm` `zo` `zs` | Highlight in yellow, red, green, blue, purple, magenta, orange or grey, as in Zotero Vim Plus |
+| `za` | Highlight in yellow and write a note: `Enter` starts a new line, `Esc` keeps the note, `Ctrl-c` leaves it as it was |
+| `]a` `[a`, or `f` and its letter | Select the next / previous highlight (or comment). Then `Enter` opens its note, a colour's keys change the colour, `y` copies the text, `yy` the note, `dd` removes it (twice when it has a note) |
+| `R`, `Space f a` | See them in the review sidebar, or in a list |
+| `:highlights`, `:highlights review.md` | Copy all of them as Markdown under the document's headings, or save them in a file |
+
+A highlight with a note is underlined. They are kept in `highlights.json`, beside wodu's settings, on this computer only. When the document is edited, wodu finds each one again by its words and the text around them; one whose text is gone is not shown, but stays in `:highlights`.
+
 ## Find and switch
 
 <table>
@@ -314,7 +328,7 @@ The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of
 | Keys | Action |
 |------|--------|
 | `Space r r` | Markup (both sides) → Final → Original (`Space r m`, `f`, `o` choose one) |
-| `]c` `[c` (or `]h` `[h`), `]a` `[a`, `]n` `[n` | Select the next / previous tracked change, comment, note reference |
+| `]c` `[c` (or `]h` `[h`), `]a` `[a`, `]n` `[n` | Select the next / previous tracked change, comment or highlight of yours, note reference |
 | `Enter` | Details of the selected item: the comment thread, the change's author and date, the note |
 | `R`, `Space r n` | Review sidebar: comments, changes, citations and notes, following the reading. `Ctrl-w w` (or `Ctrl-l`) focuses it; then `j`/`k`, `Enter`, `h`/`l` for tabs, `K`, `Esc`; `Ctrl-w c` closes it |
 
@@ -334,6 +348,7 @@ Footnotes and endnotes appear as superscript numbers and are listed at the end o
 | `:set so=3`, `:set tw=80`, `:set nu`, `:set rnu`, `:set color!`, `:set so?`, `:set` | Change, toggle or show an option for this session: `scrolloff`, `textwidth` (the column cap, 0 = full width), `number`, `relativenumber`, `smoothscroll`, `images`, `color`, `background`, `whichkey`, `foldlevel`, `review` (`:set rv=final`) |
 | `:marks`, `:delm a`, `:delm!` | List marks, delete marks |
 | `:foldclose`, `:foldopen` (`!` for every level) | Like `zc` / `zo` |
+| `:highlights`, `:highlights review.md` | Copy your highlights and notes as Markdown, or save them in a file (`!` overwrites) |
 | `:w notes.md` | Export the document (final text): `.md`, `.txt`, `.json`, `.csv` or `.ansi` by extension (`:w!` overwrites) |
 | `:%y`, `:y` | Copy the document, copy the cursor line |
 | `:e paper.docx` | Open a file in a tab |

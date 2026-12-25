@@ -1000,6 +1000,109 @@ fn h_in_the_outline_is_not_help() {
     assert!(s.app.show_help);
 }
 
+/// The words highlighted and their notes, in the order they were made.
+fn own(s: &Screen) -> Vec<(String, &'static str, String)> {
+    let list = s.app.tab.highlights.iter();
+    list.map(|h| (h.words(), h.ink.name(), h.note.clone()))
+        .collect()
+}
+
+#[test]
+fn text_is_highlighted_and_noted() {
+    let row = |s: &Screen, text: &str| s.rows().iter().position(|r| r.contains(text)).unwrap();
+    let mut s = Screen::with(vec![doc(vec![
+        para("Peas like water."),
+        para("Beans like sun."),
+    ])]);
+    s.keys("zy");
+    assert!(s.text().contains("Select text first") && own(&s).is_empty());
+    s.keys("cvezg");
+    assert_eq!(own(&s), [("Peas".into(), "green", "".into())]);
+    assert!(s.text().contains("Highlighted green"));
+    // Selected, its colour is full; else it is mixed with the background.
+    let at = |s: &Screen| {
+        let y = row(s, "Peas") as u16;
+        let x = s.rows()[y as usize].find("Peas").unwrap() as u16;
+        s.terminal.backend().buffer()[(x, y)].clone()
+    };
+    let full = crate::theme::Background::Dark.highlight(crate::highlights::Ink::Green, true);
+    assert_eq!(Some(at(&s).bg), full.bg);
+    // The letters that fold otherwise.
+    for (keys, name) in [
+        ("zr", "red"),
+        ("zb", "blue"),
+        ("zm", "magenta"),
+        ("zo", "orange"),
+        ("zs", "grey"),
+    ] {
+        s.keys(keys);
+        assert_eq!(own(&s)[0].1, name);
+    }
+    // Enter writes its note; Esc keeps it.
+    s.keys("\rEarly q?\rOr late");
+    assert!(s.text().contains(" Note ") && s.text().contains("Or late"));
+    s.keys("\x1b\x1b");
+    assert_eq!(own(&s)[0].2, "Early q?\nOr late");
+    assert_ne!(Some(at(&s).bg), full.bg);
+    assert!(at(&s)
+        .modifier
+        .contains(ratatui::style::Modifier::UNDERLINED));
+    // Ctrl-c does not.
+    s.keys("gg]a\r more\x03");
+    assert_eq!(own(&s)[0].2, "Early q?\nOr late");
+    // Again on the same words: no second one.
+    s.keys("\x1bcggvezp");
+    assert_eq!((own(&s).len(), own(&s)[0].1), (1, "purple"));
+    // With a note at once, on whole lines.
+    s.keys("\x1bcGVzaDig first\x1b");
+    assert_eq!(own(&s)[1].0, "Beans like sun.");
+    assert_eq!(own(&s)[1].2, "Dig first");
+    // In the lists.
+    s.keys("\x1bR");
+    assert!(s.text().contains("■ Highlight") && s.text().contains("Dig first"));
+    s.keys("R fa");
+    assert!(s.text().contains("Early q? Or late"), "{}", s.text());
+    s.keys("\x1b\x1b");
+    // One with a note takes two.
+    s.keys("gg]add");
+    assert!(s.text().contains("dd again") && own(&s).len() == 2);
+    s.keys("jdd");
+    assert_eq!(own(&s).len(), 2);
+    s.keys("gg]adddd");
+    assert_eq!(own(&s).len(), 1);
+    assert!(s.app.tab.layout.own.len() == 1);
+}
+
+#[test]
+fn highlights_stay_on_their_words_when_the_file_changes() {
+    let folder = Folder::new("highlights");
+    let path = folder.0.join("garden.md");
+    std::fs::write(&path, "# Garden\n\nPeas like water.\n").unwrap();
+    let mut s = Screen::new();
+    s.app.open_path(&path, Goes::Front);
+    s.settle();
+    s.keys("cGvezy\x1b");
+    let words = own(&s)[0].0.clone();
+    std::fs::write(&path, "# Garden\n\nNew.\n\nPeas like water.\n").unwrap();
+    s.app.load(&path, Goes::Again);
+    s.settle();
+    assert!(s.text().contains("New."));
+    let l = &s.app.tab.layout;
+    assert_eq!((l.own.len(), l.own[0].words()), (1, words));
+    let a = l
+        .anchors
+        .iter()
+        .find(|a| a.kind == crate::layout::AnchorKind::Own);
+    assert!(l.blocks[a.unwrap().start.block].text.starts_with("Peas"));
+    // As Markdown, in a file; not over one that is there.
+    let out = folder.0.join("notes.md");
+    s.keys(&format!(":highlights {}\r", out.display()));
+    let written = std::fs::read_to_string(&out).unwrap();
+    assert!(written.starts_with("# Highlights in garden.md\n\n## Garden\n\n> "));
+    s.keys(&format!(":highlights {}\r", out.display()));
+    assert!(s.text().contains("E13"));
+}
+
 #[test]
 fn headings_fold_in_the_outline() {
     let mut s = Screen::with(vec![sections()]);

@@ -482,7 +482,11 @@ impl ReaderState {
             Command::Hints if !l.is_empty() => {
                 return self.start_labels(l, Then::Select(Vec::new()))
             }
-            Command::Activate | Command::YankItem { .. } => return Outcome::App(cmd),
+            Command::Activate
+            | Command::YankItem { .. }
+            | Command::Highlight(_)
+            | Command::HighlightWithNote
+            | Command::DeleteHighlight => return Outcome::App(cmd),
             _ if l.is_empty() => return Outcome::None,
             _ => {}
         }
@@ -654,7 +658,10 @@ impl ReaderState {
             Command::Flash { .. }
             | Command::Hints
             | Command::Activate
-            | Command::YankItem { .. } => Outcome::None,
+            | Command::YankItem { .. }
+            | Command::Highlight(_)
+            | Command::HighlightWithNote
+            | Command::DeleteHighlight => Outcome::None,
             Command::Quit
             | Command::ToggleHelp
             | Command::ToggleOutline

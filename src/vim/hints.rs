@@ -76,12 +76,58 @@ const Z: &[Hint] = &[
     h("k", "Previous fold"),
 ];
 
+/// [`Z`] while reading: with a highlight selected, some change its colour.
+const Z_NORMAL: &[Hint] = &[
+    h("z", "To the middle"),
+    h("t", "To the top"),
+    h("b", "To the bottom (a highlight: blue)"),
+    h("c", "Close fold"),
+    h("o", "Open fold (a highlight: orange)"),
+    h("a", "Toggle fold"),
+    h("C", "Close fold and folds inside"),
+    h("O", "Open fold and folds inside"),
+    h("A", "Toggle fold and folds inside"),
+    h("M", "Close all folds"),
+    h("R", "Open all folds"),
+    h("m", "Fold one level more (a highlight: magenta)"),
+    h("r", "Fold one level less (a highlight: red)"),
+    h("j", "Next fold"),
+    h("k", "Previous fold"),
+    h("y", "Selected highlight: yellow"),
+    h("g", "Selected highlight: green"),
+    h("p", "Selected highlight: purple"),
+    h("s", "Selected highlight: grey"),
+];
+
+/// [`Z`] on selected text.
+const Z_VISUAL: &[Hint] = &[
+    h("a", "Highlight and write a note"),
+    h("y", "Highlight yellow"),
+    h("r", "Highlight red"),
+    h("g", "Highlight green"),
+    h("b", "Highlight blue"),
+    h("p", "Highlight purple"),
+    h("m", "Highlight magenta"),
+    h("o", "Highlight orange"),
+    h("s", "Highlight grey"),
+    h("z", "To the middle"),
+    h("t", "To the top"),
+    h("c", "Close fold"),
+    h("C", "Close fold and folds inside"),
+    h("O", "Open fold and folds inside"),
+    h("A", "Toggle fold and folds inside"),
+    h("M", "Close all folds"),
+    h("R", "Open all folds"),
+    h("j", "Next fold"),
+    h("k", "Previous fold"),
+];
+
 const BIG_Z: &[Hint] = &[h("Z", "Close tab"), h("Q", "Close tab")];
 
 const BRACKET_BACK: &[Hint] = &[
     h("s", "Previous heading"),
     h("[", "Previous heading"),
-    h("a", "Previous comment"),
+    h("a", "Previous comment or highlight"),
     h("f", "Previous figure"),
     h("t", "Previous table"),
     h("r", "Previous citation"),
@@ -96,7 +142,7 @@ const BRACKET_BACK: &[Hint] = &[
 const BRACKET_FWD: &[Hint] = &[
     h("s", "Next heading"),
     h("]", "Next heading"),
-    h("a", "Next comment"),
+    h("a", "Next comment or highlight"),
     h("f", "Next figure"),
     h("t", "Next table"),
     h("r", "Next citation"),
@@ -108,7 +154,11 @@ const BRACKET_FWD: &[Hint] = &[
     h("u", "Next link"),
 ];
 
-const DELETE: &[Hint] = &[h("m", "+delete a mark"), h("M", "Delete all marks")];
+const DELETE: &[Hint] = &[
+    h("d", "Remove the selected highlight"),
+    h("m", "+delete a mark"),
+    h("M", "Delete all marks"),
+];
 
 const DELETE_MARK: &[Hint] = &[h("a-z", "Mark to delete")];
 
@@ -148,7 +198,7 @@ const LEADER_FIND: &[Hint] = &[
     h("h", "Headings"),
     h("g", "Figure and table captions"),
     h("c", "Citations"),
-    h("a", "Comments"),
+    h("a", "Comments and your highlights"),
     h("n", "Notes"),
     h("v", "Changes, comments and notes"),
     h("l", "Links"),
@@ -273,7 +323,11 @@ pub fn hints(kind: PendingKind, mode: KeyMode) -> &'static [Hint] {
             KeyMode::Visual => G_VISUAL,
         },
         PendingKind::GInner => G_INNER,
-        PendingKind::Z => Z,
+        PendingKind::Z => match mode {
+            KeyMode::Normal => Z_NORMAL,
+            KeyMode::Cursor => Z,
+            KeyMode::Visual => Z_VISUAL,
+        },
         PendingKind::BigZ => BIG_Z,
         PendingKind::Bracket { forward: false } => BRACKET_BACK,
         PendingKind::Bracket { forward: true } => BRACKET_FWD,

@@ -14,6 +14,7 @@ mod config;
 mod document;
 mod export;
 mod finder;
+mod highlights;
 pub mod image_extractor;
 mod keymap;
 mod layout;

@@ -4,6 +4,8 @@
 //! tracks counts and multi-key prefixes, and emits [`Command`]s that the reader
 //! applies. See `docs/superpowers/specs/2026-12-15-reading-core-design.md`.
 
+use crate::highlights::Ink;
+
 pub mod commands;
 pub mod ex;
 pub mod hints;
@@ -116,6 +118,8 @@ pub enum ReviewKind {
     Equation,
     /// A hyperlink (`u`, for URL).
     Link,
+    /// A highlight of the reader's own.
+    Own,
     /// A change, a comment or a note, whichever comes first (`v`, for review).
     Any,
 }
@@ -414,6 +418,12 @@ pub enum Command {
     DeleteMark(char),
     /// `dM`
     DeleteAllMarks,
+    /// `zy`, `zr`, ... on selected text or a selected highlight.
+    Highlight(Ink),
+    /// `za` in visual mode: highlight and write a note.
+    HighlightWithNote,
+    /// `dd`: remove the selected highlight.
+    DeleteHighlight,
     /// `#` in visual mode: search for the selection.
     SearchSelection,
 }

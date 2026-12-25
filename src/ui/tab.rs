@@ -64,6 +64,8 @@ pub struct DocTab {
     /// The headings folded in the outline, by their place in it. The text
     /// has its own folds.
     pub(super) outline_folds: BTreeSet<usize>,
+    /// The reader's own highlights, also those whose text is not here.
+    pub(super) highlights: Vec<crate::highlights::Highlight>,
     pub(super) anim: Option<Animation>,
     pub(super) figures: Figures,
     pub(super) startup: Option<Startup>,
@@ -136,6 +138,7 @@ impl DocTab {
             reader,
             outline_bar: None,
             outline_folds: BTreeSet::new(),
+            highlights: Vec::new(),
             anim: None,
             figures,
             startup: Some(startup),

@@ -48,7 +48,11 @@ const SINGLES: &[(&str, &str, &str)] = &[
     ("m", "Set a mark (then its letter)", "bookmark"),
     ("`", "Go to a mark (then its letter)", "bookmark jump"),
     ("c", "Cursor, to move by letters and words", "caret mode"),
-    ("v", "Select text", "visual"),
+    (
+        "v",
+        "Select text, to copy or highlight it",
+        "visual annotate note comment",
+    ),
     ("C", "Put the cursor at a label", "jump flash"),
     ("V", "Select from a label", "visual jump flash"),
     ("n", "Next match of the search", "find"),
@@ -78,6 +82,16 @@ const LINES: &[(&str, &str, &str)] = &[
         "write ",
         "Save a copy as Markdown, text, CSV or JSON",
         "export convert",
+    ),
+    (
+        "highlights",
+        "Copy your highlights and notes as Markdown",
+        "export annotations comments",
+    ),
+    (
+        "highlights ",
+        "Save your highlights and notes in a file",
+        "export annotations comments markdown",
     ),
     ("qall", "Quit: close all tabs", "exit"),
     (

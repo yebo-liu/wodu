@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Your own highlights and notes**, in Word, Markdown and text files and in conversations. Select text (`v`, `V` or the mouse) and press `zy` for yellow, `zr` `zg` `zb` `zp` `zm` `zo` `zs` for the other colours, or `za` to write a note as well: the keys of Zotero Vim Plus. `]a` selects the next one, `Enter` opens its note, `dd` removes it. They are in the review sidebar and the lists, and `:highlights` copies all as Markdown or saves them in a file. The document is never changed: wodu keeps them in its settings folder and finds their words again when the document is edited or moved.
 - **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
 - **Headings fold in the outline**: `h` folds one and `l` opens it, `M` folds all and `R` opens all, as in Zotero Vim Plus; `zc` `zo` `za` `zM` `zR` work there too. A folded heading says how many it hides.
 

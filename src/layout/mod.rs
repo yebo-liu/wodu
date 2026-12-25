@@ -20,6 +20,7 @@ use ratatui::text::Span;
 use serde::{Deserialize, Serialize};
 
 use crate::document::{Document, Revision};
+use crate::highlights::Highlight;
 
 pub use search::{search, Match, Query};
 
@@ -182,6 +183,8 @@ pub enum AnchorKind {
     Citation,
     Note,
     Link,
+    /// One of the reader's own highlights.
+    Own,
 }
 
 /// A stretch of text that carries review meta: a tracked change, a comment's
@@ -190,7 +193,8 @@ pub enum AnchorKind {
 pub struct Anchor {
     pub kind: AnchorKind,
     /// Comment, citation or note index in the document; for changes an index
-    /// into [`DocLayout::changes`], for links into [`DocLayout::links`].
+    /// into [`DocLayout::changes`], for links into [`DocLayout::links`], for
+    /// the reader's highlights into [`DocLayout::own`].
     pub id: usize,
     pub start: TextPos,
     /// Inclusive.
@@ -220,6 +224,8 @@ pub struct DocLayout {
     pub changes: Vec<Revision>,
     /// The target of each link anchor.
     pub links: Vec<String>,
+    /// The reader's highlights whose text is here.
+    pub own: Vec<Highlight>,
     /// First line of each Word page, page 1 at line 0; empty when the
     /// document records no pages. Several pages may start on one line when
     /// they are inside a closed section.
@@ -232,6 +238,25 @@ impl DocLayout {
     /// Lay out `doc` for a text column `width` columns wide.
     pub fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayout {
         build::build(doc, width, opts)
+    }
+
+    /// Mark the highlights of `list` whose text is here, in place of those
+    /// marked before.
+    pub fn set_own(&mut self, list: &[Highlight]) {
+        self.anchors.retain(|a| a.kind != AnchorKind::Own);
+        self.own.clear();
+        for h in list {
+            if let Some((start, end)) = h.find(self) {
+                self.anchors.push(Anchor {
+                    kind: AnchorKind::Own,
+                    id: self.own.len(),
+                    start,
+                    end,
+                });
+                self.own.push(h.clone());
+            }
+        }
+        self.anchors.sort_by_key(|a| (a.start, a.kind));
     }
 
     pub fn is_empty(&self) -> bool {

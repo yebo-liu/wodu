@@ -31,6 +31,9 @@ pub enum Ex {
     FoldOpen { all: bool },
     /// `:w[rite][!] {file}`; `!` overwrites.
     Write { path: String, force: bool },
+    /// `:hi[ghlights][!] [file]`: the reader's highlights as Markdown, to the
+    /// clipboard when no file is named.
+    Highlights { path: String, force: bool },
     /// `:%y[ank]`
     YankAll,
     /// `:y[ank]`
@@ -122,6 +125,7 @@ enum Name {
     Foldclose,
     Foldopen,
     Write,
+    Highlights,
     Yank,
     Outline,
     Help,
@@ -146,6 +150,7 @@ const COMMANDS: &[(&str, usize, Name)] = &[
     ("foldclose", 5, Name::Foldclose),
     ("foldopen", 5, Name::Foldopen),
     ("write", 1, Name::Write),
+    ("highlights", 2, Name::Highlights),
     ("yank", 1, Name::Yank),
     ("outline", 7, Name::Outline),
     ("toc", 3, Name::Outline),
@@ -159,6 +164,7 @@ const COMPLETIONS: &[&str] = &[
     "foldclose",
     "foldopen",
     "help",
+    "highlights",
     "marks",
     "nohlsearch",
     "outline",
@@ -246,6 +252,10 @@ pub fn parse(line: &str) -> Result<Ex, String> {
         // `:w !cmd` writes to a shell command in vim; not supported.
         Name::Write if args.starts_with('!') => Err(not_a_command()),
         Name::Write => Ok(Ex::Write {
+            path: args.to_string(),
+            force: bang,
+        }),
+        Name::Highlights => Ok(Ex::Highlights {
             path: args.to_string(),
             force: bang,
         }),
@@ -699,6 +709,7 @@ mod tests {
                 "foldclose",
                 "foldopen",
                 "help",
+                "highlights",
                 "marks",
                 "nohlsearch",
                 "outline",

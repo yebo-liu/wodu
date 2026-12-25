@@ -30,6 +30,7 @@ pub fn kind_of(kind: AnchorKind) -> Option<ReviewKind> {
         AnchorKind::Citation => ReviewKind::Citation,
         AnchorKind::Note => ReviewKind::Note,
         AnchorKind::Link => ReviewKind::Link,
+        AnchorKind::Own => ReviewKind::Own,
     })
 }
 
@@ -37,7 +38,9 @@ pub fn kind_of(kind: AnchorKind) -> Option<ReviewKind> {
 pub fn kinds(kind: ReviewKind) -> &'static [AnchorKind] {
     match kind {
         ReviewKind::Change => &[AnchorKind::Insert, AnchorKind::Delete],
-        ReviewKind::Comment => &[AnchorKind::Comment],
+        // As in Zotero, `]a` stops at one's own too.
+        ReviewKind::Comment => &[AnchorKind::Comment, AnchorKind::Own],
+        ReviewKind::Own => &[AnchorKind::Own],
         ReviewKind::Citation => &[AnchorKind::Citation],
         ReviewKind::Note => &[AnchorKind::Note],
         ReviewKind::Link => &[AnchorKind::Link],
@@ -46,6 +49,7 @@ pub fn kinds(kind: ReviewKind) -> &'static [AnchorKind] {
             AnchorKind::Delete,
             AnchorKind::Comment,
             AnchorKind::Note,
+            AnchorKind::Own,
         ],
         // Blocks, not anchors: see `super::targets`.
         ReviewKind::Figure | ReviewKind::Table | ReviewKind::Equation => &[],
@@ -63,6 +67,7 @@ pub fn plural(kind: ReviewKind) -> &'static str {
         ReviewKind::Table => "tables",
         ReviewKind::Equation => "equations",
         ReviewKind::Link => "links",
+        ReviewKind::Own => "highlights",
         ReviewKind::Any => "changes, comments or notes",
     }
 }
@@ -102,7 +107,9 @@ pub fn next(
     found.last().copied()
 }
 
-/// Anchors that contain `t`, innermost (latest start) first.
+/// Anchors that contain `t`, innermost (latest start) first. Where several
+/// start, the reader's own highlight comes first: only selected can it be
+/// changed.
 pub fn at(l: &DocLayout, t: TextPos) -> Vec<Anchor> {
     let mut v: Vec<Anchor> = l
         .anchors
@@ -110,7 +117,8 @@ pub fn at(l: &DocLayout, t: TextPos) -> Vec<Anchor> {
         .filter(|a| a.contains(t))
         .copied()
         .collect();
-    v.sort_by(|a, b| b.start.cmp(&a.start).then(a.kind.cmp(&b.kind)));
+    let kind = |a: &Anchor| (a.kind != AnchorKind::Own, a.kind);
+    v.sort_by(|a, b| b.start.cmp(&a.start).then(kind(a).cmp(&kind(b))));
     v
 }
 
@@ -285,6 +293,18 @@ mod tests {
 
     fn tp(block: usize, ch: usize) -> TextPos {
         TextPos { block, ch }
+    }
+
+    #[test]
+    fn ones_own_highlight_comes_before_a_comment_at_its_start() {
+        let mut l = layout();
+        l.anchors.push(anchor(AnchorKind::Own, 0, 3, 20));
+        let kinds = |t| at(&l, t).iter().map(|a| a.kind).collect::<Vec<_>>();
+        assert_eq!(
+            kinds(tp(0, 3)),
+            [AnchorKind::Own, AnchorKind::Comment, AnchorKind::Insert]
+        );
+        assert_eq!(kinds(tp(0, 15)), [AnchorKind::Own]);
     }
 
     #[test]

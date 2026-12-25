@@ -148,6 +148,23 @@ impl Background {
         }
     }
 
+    /// Behind text the reader highlighted. When it is `selected`, the colour
+    /// itself, with near-black on it (the terminal's own black may be light).
+    pub fn highlight(self, ink: crate::highlights::Ink, selected: bool) -> Style {
+        let (r, g, b) = ink.rgb();
+        if selected {
+            return Style::default()
+                .bg(Color::Rgb(r, g, b))
+                .fg(Color::Rgb(20, 20, 20));
+        }
+        let paper = match (PAPER.get(), self) {
+            (Some((background, _, paper)), _) if *background == self => *paper,
+            (_, Background::Dark) => (30, 30, 30),
+            (_, Background::Light) => (255, 255, 255),
+        };
+        Style::default().bg(mix(paper, (r, g, b), 0.45))
+    }
+
     /// Equations in their own colour (with colour on): bright on dark,
     /// the terminal's text colour on light.
     pub fn equation(self) -> Color {

@@ -10,6 +10,7 @@ mod figures;
 mod finder;
 mod follow;
 mod grep;
+mod highlighting;
 mod listbox;
 mod noninteractive;
 mod open;
@@ -186,6 +187,10 @@ pub struct App {
     cmd_history: Vec<String>,
     /// Commands chosen from the list above it, the last one first.
     recent_commands: Vec<String>,
+    /// The note of a highlight being written.
+    note: Option<highlighting::NoteBox>,
+    /// The highlight that another `dd` removes with its note.
+    deleting: Option<u64>,
     /// A list shown until the next key (`:marks`, `:set`).
     panel: Option<Panel>,
     which_key: bool,
@@ -263,6 +268,8 @@ impl App {
             cmdline: None,
             cmd_history: Vec::new(),
             recent_commands: Vec::new(),
+            note: None,
+            deleting: None,
             panel: None,
             which_key: config.display.which_key(),
             which_key_delay: Duration::from_millis(config.display.which_key_delay()),
@@ -345,7 +352,9 @@ impl App {
             diagrams: self.diagrams,
             folds: self.tab.reader.folds.iter().copied().collect(),
         };
-        DocLayout::build(&self.tab.document, text.width, &opts)
+        let mut layout = DocLayout::build(&self.tab.document, text.width, &opts);
+        layout.set_own(&self.tab.highlights);
+        layout
     }
 
     /// Apply a fold change or option change right away, so the next key in
@@ -372,6 +381,7 @@ impl App {
                 self.cmd_history = saved.command_history.clone();
             }
         }
+        self.load_highlights();
         let l = &self.tab.layout;
         // Start on the first character of text, not on a heading marker.
         self.tab.reader.goto_text(l, TextPos::default(), false);
@@ -515,6 +525,10 @@ impl App {
         if self.panel.take().is_some() {
             return false;
         }
+        if self.note.is_some() {
+            self.note_key(key);
+            return false;
+        }
         if self.picker.is_some() {
             self.picker_key(key);
             return false;
@@ -593,6 +607,10 @@ impl App {
                 self.pending.clear();
                 // Read before `cmd` ends the selection.
                 self.last_y = self.second_y(cmd).map(|second| (Instant::now(), second));
+                let cmd = self.for_highlight(cmd);
+                if cmd != Command::DeleteHighlight {
+                    self.deleting = None;
+                }
                 let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
                 // At the end of this document's jumps, or in one with no text
                 // to jump in: on to the next document.
@@ -729,7 +747,8 @@ impl App {
         let choosing = self.picker.is_some()
             || self.finder.is_some()
             || self.grep.is_some()
-            || self.tab_list.is_some();
+            || self.tab_list.is_some()
+            || self.note.is_some();
         if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || choosing {
             return;
         }
@@ -940,6 +959,7 @@ impl App {
 
     /// Take what other threads have finished; true when the screen changed.
     fn tick(&mut self) -> bool {
+        self.tick_note();
         let loaded = self.take_loaded();
         self.repaint |= loaded;
         self.look_at_file();

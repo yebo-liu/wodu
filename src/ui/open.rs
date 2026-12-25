@@ -174,6 +174,7 @@ impl App {
     /// load, nor load again, under it.
     pub(super) fn reading_aside(&self) -> bool {
         self.tab.popup.is_some()
+            || self.note.is_some()
             || self.panel.is_some()
             || self.show_help
             || matches!(self.tab.reader.mode, Mode::Visual { .. })

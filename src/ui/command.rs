@@ -191,6 +191,10 @@ impl App {
                 self.write(&path, force);
                 Outcome::None
             }
+            Ex::Highlights { path, force } => {
+                self.export_highlights(&path, force);
+                Outcome::None
+            }
             Ex::YankAll => Outcome::CopyDocument,
             Ex::YankLine => {
                 let target = YankTarget::Line;
@@ -240,6 +244,7 @@ impl App {
                 ReviewKind::Change => Tab::Changes,
                 ReviewKind::Comment => Tab::Comments,
                 ReviewKind::Note => Tab::Notes,
+                ReviewKind::Own => Tab::Own,
                 ReviewKind::Any => Tab::All,
                 _ => Tab::Citations,
             }),

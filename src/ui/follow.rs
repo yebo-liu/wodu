@@ -199,6 +199,7 @@ impl App {
         tab.seat = old.seat;
         tab.sidebar = old.sidebar.take();
         tab.last_picker = old.last_picker.take();
+        tab.highlights = std::mem::take(&mut old.highlights);
         tab.outline_folds =
             super::outline::moved_folds(&old.outline, &old.outline_folds, &tab.outline);
         let last = tab.outline.len().checked_sub(1);

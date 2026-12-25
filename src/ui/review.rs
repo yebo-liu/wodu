@@ -78,15 +78,18 @@ pub enum Tab {
     Changes,
     Citations,
     Notes,
+    /// The reader's own highlights.
+    Own,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::All,
         Tab::Comments,
         Tab::Changes,
         Tab::Citations,
         Tab::Notes,
+        Tab::Own,
     ];
 
     fn name(self) -> &'static str {
@@ -96,12 +99,13 @@ impl Tab {
             Tab::Changes => "Changes",
             Tab::Citations => "Citations",
             Tab::Notes => "Notes",
+            Tab::Own => "Own",
         }
     }
 
     fn takes(self, doc: &Document, a: &Anchor) -> bool {
         match (self, a.kind) {
-            (Tab::All, _) => [Tab::Comments, Tab::Changes, Tab::Notes]
+            (Tab::All, _) => [Tab::Comments, Tab::Changes, Tab::Notes, Tab::Own]
                 .iter()
                 .any(|t| t.takes(doc, a)),
             (Tab::Comments, AnchorKind::Comment) => {
@@ -112,6 +116,7 @@ impl Tab {
                 doc.citations.get(a.id).is_some_and(|c| !c.bibliography)
             }
             (Tab::Notes, AnchorKind::Note) => true,
+            (Tab::Own, AnchorKind::Own) => true,
             _ => false,
         }
     }
@@ -188,7 +193,11 @@ fn dim() -> Style {
 
 /// What kind of mark `a` is, for a list that mixes them: its sign, its name
 /// and its colour.
-pub(super) fn kind_name(doc: &Document, a: &Anchor) -> (String, &'static str, Color) {
+pub(super) fn kind_name(
+    doc: &Document,
+    l: &DocLayout,
+    a: &Anchor,
+) -> (String, &'static str, Color) {
     match a.kind {
         AnchorKind::Insert => ("✎".into(), "Inserted", Color::Green),
         AnchorKind::Delete => ("✎".into(), "Deleted", Color::Red),
@@ -208,26 +217,36 @@ pub(super) fn kind_name(doc: &Document, a: &Anchor) -> (String, &'static str, Co
         }
         AnchorKind::Citation => ("•".into(), "Citation", Color::Cyan),
         AnchorKind::Link => ("•".into(), "Link", Color::Blue),
+        AnchorKind::Own => {
+            let (r, g, b) = l.own[a.id].ink.rgb();
+            ("■".into(), "Highlight", Color::Rgb(r, g, b))
+        }
     }
 }
 
 /// An entry of the tab that shows every kind: what it is and who made it,
 /// then its text.
 fn named_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<Line<'static>> {
-    let (sign, name, color) = kind_name(doc, a);
+    let (sign, name, color) = kind_name(doc, l, a);
     let by = match a.kind {
         AnchorKind::Insert | AnchorKind::Delete => who(&l.changes[a.id]),
         AnchorKind::Comment => {
             let c = &doc.comments[a.id];
             by_whom(&c.author, &c.date)
         }
+        AnchorKind::Own => short_date(&l.own[a.id].made),
         _ => String::new(),
     };
     let head = format!("{sign} {name}");
-    let mut spans = vec![Span::styled(
-        truncate(&head, width),
-        Style::default().fg(color).add_modifier(Modifier::BOLD),
-    )];
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let mut spans = match a.kind {
+        // Its colour is one to write on, not to write in.
+        AnchorKind::Own => vec![
+            Span::styled(format!("{sign} "), Style::default().fg(color)),
+            Span::styled(truncate(name, width.saturating_sub(2)), bold),
+        ],
+        _ => vec![Span::styled(truncate(&head, width), bold.fg(color))],
+    };
     let room = width.saturating_sub(head.width() + 3);
     if !by.is_empty() && room > 3 {
         // Without the year when the whole date does not fit.
@@ -240,7 +259,9 @@ fn named_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
     let mut out = vec![Line::from(spans)];
     match a.kind {
         // The same as in its own tab, below the line that names its author.
-        AnchorKind::Comment => out.extend(entry_lines(doc, l, a, width).into_iter().skip(1)),
+        AnchorKind::Comment | AnchorKind::Own => {
+            out.extend(entry_lines(doc, l, a, width).into_iter().skip(1))
+        }
         AnchorKind::Insert | AnchorKind::Delete => {
             let text = changed_text(l, a);
             for s in wrap_text(&text, width.saturating_sub(2), 2) {
@@ -357,6 +378,26 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
         AnchorKind::Link => {
             out.push(Line::raw(truncate(&l.links[a.id], width)));
         }
+        AnchorKind::Own => {
+            let h = &l.own[a.id];
+            let (sign, _, color) = kind_name(doc, l, a);
+            let date = truncate(&short_date(&h.made), width.saturating_sub(2));
+            out.push(Line::from(vec![
+                Span::styled(format!("{sign} "), Style::default().fg(color)),
+                Span::styled(date, dim()),
+            ]));
+            // With a note, its words only say what it is about.
+            let (rows, style) = match h.note.is_empty() {
+                true => (3, Style::default()),
+                false => (1, dim()),
+            };
+            for s in wrap_text(&h.words(), width.saturating_sub(2), rows) {
+                out.push(Line::styled(format!("  {s}"), style));
+            }
+            for s in wrap_text(&h.note, width.saturating_sub(2), 4) {
+                out.push(Line::raw(format!("  {s}")));
+            }
+        }
     }
     out.push(Line::raw(""));
     out
@@ -380,6 +421,13 @@ pub(super) fn item_text(
 ) -> Option<String> {
     let a = anchors.first();
     let text = match (sel.target, a) {
+        (_, Some(a)) if a.kind == AnchorKind::Own => {
+            let h = l.own.get(a.id)?;
+            match comment_only && !h.note.is_empty() {
+                true => h.note.clone(),
+                false => h.text.join("\n\n"),
+            }
+        }
         (Target::Review(ReviewKind::Comment), Some(a)) => {
             let c = doc.comments.get(a.id)?;
             if comment_only {
@@ -690,6 +738,17 @@ pub fn popup(doc: &Document, l: &DocLayout, anchors: &[Anchor]) -> Option<Popup>
                 lines.push(Line::styled("Link", bold));
                 lines.push(Line::styled(l.links[a.id].clone(), crate::theme::accent()));
             }
+            AnchorKind::Own => {
+                let h = &l.own[a.id];
+                let (sign, name, color) = kind_name(doc, l, a);
+                kinds.push(name);
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{sign} "), Style::default().fg(color)),
+                    Span::styled(short_date(&h.made), dim()),
+                ]));
+                lines.push(Line::styled(h.words(), dim()));
+                lines.extend(h.note.lines().map(|p| Line::raw(p.to_string())));
+            }
         }
     }
     if lines.is_empty() {
@@ -932,6 +991,12 @@ impl App {
             Command::YankItem { comment } => self.yank_item(comment),
             Command::OpenInZotero => self.open_in_zotero(),
             Command::Leader(cmd) => self.leader(cmd),
+            Command::Highlight(ink) => self.highlight(ink),
+            Command::HighlightWithNote => self.highlight_with_note(),
+            Command::DeleteHighlight => {
+                let again = self.deleting.take();
+                self.delete_highlight(again);
+            }
             _ => {}
         }
     }
@@ -956,6 +1021,9 @@ impl App {
             self.message = Some("Nothing selected: ]a ]r ]f ]s or f select something".into());
             return;
         };
+        if let Some(id) = self.own_selected().map(|(_, h)| h.id) {
+            return self.open_note(id);
+        }
         match sel.target {
             Target::Review(ReviewKind::Link) => self.app_command(Command::OpenLink),
             Target::Review(
@@ -1052,7 +1120,7 @@ impl App {
                 })
             }
             None => {
-                self.message = Some("No comments, changes, citations or notes".into());
+                self.message = Some("No comments, changes, citations, notes or highlights".into());
             }
         }
     }
@@ -1330,7 +1398,12 @@ impl App {
             return;
         }
 
-        let counts: Vec<(Tab, usize)> = Tab::ALL.iter().map(|&t| (t, count(doc, l, t))).collect();
+        // The reader's own have a tab once there are some.
+        let counts: Vec<(Tab, usize)> = Tab::ALL
+            .iter()
+            .map(|&t| (t, count(doc, l, t)))
+            .filter(|&(t, n)| t != Tab::Own || n > 0 || t == s.tab)
+            .collect();
         let full: Vec<String> = counts
             .iter()
             .map(|(t, n)| format!("{} {n}", t.name()))

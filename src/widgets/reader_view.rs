@@ -11,7 +11,7 @@ use ratatui::{
     text::Line,
 };
 
-use crate::layout::{DocLayout, Match, Pos, TextPos};
+use crate::layout::{Anchor, AnchorKind, DocLayout, Match, Pos, TextPos};
 use crate::reader::select;
 use crate::vim::VisualKind;
 
@@ -33,6 +33,8 @@ pub struct ReaderView<'a> {
     /// The match under the cursor.
     pub current: Option<usize>,
     pub selection: Option<(Pos, Pos, VisualKind)>,
+    /// The selected one of the reader's highlights (its anchor's id).
+    pub own: Option<usize>,
     /// Jump labels: the key drawn at a screen position.
     pub labels: &'a [(Pos, char)],
     /// Dark or light terminal, for the fill behind search matches.
@@ -80,6 +82,21 @@ impl ReaderView<'_> {
         let l = self.layout;
         let v = &l.lines[line];
         if let Some(block) = v.block {
+            let here = |a: &&Anchor| a.start.block <= block && block <= a.end.block;
+            let own = l.anchors.iter().filter(|a| a.kind == AnchorKind::Own);
+            for a in own.filter(here) {
+                let h = &l.own[a.id];
+                let mut style = self.background.highlight(h.ink, self.own == Some(a.id));
+                // One with a note is underlined.
+                if !h.note.is_empty() {
+                    style = style.add_modifier(Modifier::UNDERLINED);
+                }
+                for cell in &v.cells {
+                    if cell.ch.is_some_and(|ch| a.contains(TextPos { block, ch })) {
+                        paint(buf, x + cell.col, y, cell.width, style);
+                    }
+                }
+            }
             let lo = self.matches.partition_point(|m| m.block < block);
             let hi = self.matches.partition_point(|m| m.block <= block);
             for (i, m) in self.matches[lo..hi].iter().enumerate() {
@@ -187,6 +204,7 @@ mod tests {
             matches: &[],
             current: None,
             selection: None,
+            own: None,
             labels: &[],
             background: Default::default(),
         };
@@ -209,6 +227,7 @@ mod tests {
             matches: &matches,
             current: Some(1),
             selection: None,
+            own: None,
             labels: &[],
             background: Default::default(),
         };
@@ -235,6 +254,7 @@ mod tests {
                 Pos { line: 0, col: 4 },
                 VisualKind::Char,
             )),
+            own: None,
             labels: &[],
             background: Default::default(),
         };
@@ -259,6 +279,7 @@ mod tests {
             matches: &[],
             current: None,
             selection: None,
+            own: None,
             labels: &[],
             background: Default::default(),
         };
@@ -293,6 +314,7 @@ mod tests {
             matches: &[],
             current: None,
             selection: None,
+            own: None,
             labels: &labels,
             background: Default::default(),
         };

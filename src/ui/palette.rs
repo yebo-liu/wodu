@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(first(&mut p, "dark"), "Reading: Light or dark theme");
         assert_eq!(first(&mut p, "toggle pic"), "Switch: Pictures");
         assert_eq!(first(&mut p, "bookm"), "Set a mark (then its letter)");
-        assert_eq!(first(&mut p, "next com"), "Next comment");
+        assert_eq!(first(&mut p, "next com"), "Next comment or highlight");
         assert_eq!(first(&mut p, "]f"), "Next figure");
         assert_eq!(first(&mut p, "zzz"), ":zzz");
     }

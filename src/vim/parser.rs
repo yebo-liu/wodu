@@ -10,6 +10,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use std::time::Duration;
 
+use crate::highlights::Ink;
+
 use super::{
     Command, Feed, FindKind, Fold, KeyMode, LeaderCmd, Motion, PendingKind, PickKind, ReviewKind,
     ReviewMode, Scroll, TextObject, UiToggle, VisualKind, WindowCmd, YankTarget,
@@ -42,7 +44,7 @@ enum Prefix {
     Window,
     /// `Space`, then a command or a group key (`f`, `z`, `r`, ...), then a command.
     Leader(Option<char>),
-    /// `d` in normal mode: `dm` or `dM`.
+    /// `d` in normal mode: `dd`, `dm` or `dM`.
     Delete,
     /// `dm`: the next key names the mark to delete.
     DeleteMark,
@@ -525,6 +527,15 @@ fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
         (Prefix::GInner, '(') => Obj(TextObject::Paren),
         (Prefix::GInner, '[') => Obj(TextObject::Bracket),
         (Prefix::GInner, '{') => Obj(TextObject::Brace),
+        // The colours of Zotero Vim Plus. In normal mode the letters that
+        // fold or scroll stay that, unless a highlight is selected.
+        (Prefix::Z, 'a') if mode == KeyMode::Visual => Cmd(Command::HighlightWithNote),
+        (Prefix::Z, 'y' | 'g' | 'p' | 's') if mode == KeyMode::Normal => {
+            Cmd(Command::Highlight(Ink::from_letter(c)?))
+        }
+        (Prefix::Z, c) if mode == KeyMode::Visual && Ink::from_letter(c).is_some() => {
+            Cmd(Command::Highlight(Ink::from_letter(c)?))
+        }
         (Prefix::Z, 'z') => Sc(Scroll::CursorCenter),
         (Prefix::Z, 't') => Sc(Scroll::CursorTop),
         (Prefix::Z, 'b') => Sc(Scroll::CursorBottom),
@@ -567,6 +578,7 @@ fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
         (Prefix::Quote { exact }, '\'' | '`') => Cmd(Command::JumpMark { mark: '`', exact }),
         (Prefix::Delete, 'm') => Pre(Prefix::DeleteMark),
         (Prefix::Delete, 'M') => Cmd(Command::DeleteAllMarks),
+        (Prefix::Delete, 'd') => Cmd(Command::DeleteHighlight),
         (Prefix::DeleteMark, c) if mark(c) => Cmd(Command::DeleteMark(c)),
         (Prefix::Object { around }, 'w') => Obj(TextObject::Word { around, big: false }),
         (Prefix::Object { around }, 'W') => Obj(TextObject::Word { around, big: true }),
@@ -1568,7 +1580,10 @@ mod tests {
             ("zr", Fold::Less),
         ] {
             assert_eq!(last(s), fold(f), "{s}");
-            assert_eq!(last_v(s), fold(f), "{s} in visual mode");
+            // On selected text some letters are colours.
+            if !matches!(s, "zo" | "za" | "zm" | "zr") {
+                assert_eq!(last_v(s), fold(f), "{s} in visual mode");
+            }
         }
         // Fold commands take no count.
         assert_eq!(last("3zc"), fold(Fold::Close));
@@ -1578,6 +1593,23 @@ mod tests {
             feed_str(&mut p, "yzc", KeyMode::Cursor),
             vec![pending("y"), Feed::Ignored, Feed::Ignored]
         );
+    }
+
+    #[test]
+    fn highlight_keys() {
+        for (s, ink) in [
+            ("zy", Ink::Yellow),
+            ("zr", Ink::Red),
+            ("zg", Ink::Green),
+            ("zb", Ink::Blue),
+            ("zp", Ink::Purple),
+            ("zm", Ink::Magenta),
+            ("zo", Ink::Orange),
+            ("zs", Ink::Gray),
+        ] {
+            assert_eq!(last_v(s), cmd(Command::Highlight(ink)), "{s}");
+        }
+        assert_eq!(last_v("za"), cmd(Command::HighlightWithNote));
     }
 
     #[test]
