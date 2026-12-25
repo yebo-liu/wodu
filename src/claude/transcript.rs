@@ -14,9 +14,12 @@ use jiff::{tz::TimeZone, Timestamp};
 use memchr::memmem;
 use serde::Deserialize;
 use serde_json::Value;
+use unicode_width::UnicodeWidthStr;
 
 /// Longest prompt in a heading, in characters.
 const LONGEST_HEADING: usize = 70;
+/// Widest bold line taken for a heading, in columns.
+const LONGEST_TITLE: usize = 80;
 
 /// What [`Transcript::glance`] reads, in bytes.
 const START: u64 = 256 << 10;
@@ -590,16 +593,36 @@ fn as_typed(line: &str) -> String {
     out
 }
 
+/// The title in a line that is all bold, as Claude writes in place of a
+/// heading: `**Where I looked:**`. `None` for a whole sentence in bold.
+fn bold_title(line: &str) -> Option<&str> {
+    let line = line.trim_end().trim_end_matches([':', '：']);
+    let words = line.strip_prefix("**")?.strip_suffix("**")?;
+    let title = words.trim_end_matches([':', '：']);
+    let one = !title.contains("**") && title.trim() == title && !title.is_empty();
+    (one && title.width() <= LONGEST_TITLE).then_some(title)
+}
+
 /// An answer, its headings one level down so that they go under the message's.
+/// A bold line standing for a heading becomes one, under the last real one.
 fn below_heading(answer: &str) -> String {
     let mut fence = Fence::default();
     let mut lines = Vec::new();
-    for line in answer.lines() {
+    let mut under = 1;
+    let mut after_blank = true;
+    let end = answer.trim_end().lines().count();
+    for (i, line) in answer.lines().enumerate() {
         let level = line.chars().take_while(|c| *c == '#').count();
-        let heading =
-            !fence.holds(line) && (1..6).contains(&level) && line[level..].starts_with(' ');
+        let code = fence.holds(line);
+        let heading = !code && (1..6).contains(&level) && line[level..].starts_with(' ');
+        // With nothing below it, it is the answer's last word.
+        let title = bold_title(line).filter(|_| !code && after_blank && i + 1 < end);
+        after_blank = line.trim().is_empty();
         lines.push(if heading {
+            under = level + 1;
             format!("#{line}")
+        } else if let Some(title) = title {
+            format!("{} {title}\n", "#".repeat((under + 1).min(6)))
         } else {
             line.to_string()
         });
@@ -850,6 +873,32 @@ mod tests {
             as_typed("a <b> `c <d>` $5 ==e== [[f]]"),
             r"a \<b> `c <d>` \$5 \=\=e\=\= \[[f]]"
         );
+    }
+
+    #[test]
+    fn bold_lines_are_headings() {
+        assert_eq!(
+            below_heading("Yes.\n\n**Where I looked:**\n- the shed\n\n**What next?**\n\nDig."),
+            "Yes.\n\n## Where I looked\n\n- the shed\n\n## What next?\n\n\nDig."
+        );
+        // Under the last real heading.
+        assert_eq!(
+            below_heading("# Beds\n\n**North**:\nPeas."),
+            "## Beds\n\n### North\n\nPeas."
+        );
+        // Not in a paragraph, in code, at the end, in part or at length.
+        let long = format!("**{}**\n\nSo.", "water ".repeat(20).trim());
+        for text in [
+            "Peas\n**and beans**\nare in.",
+            "```\n\n**a**\nb\n```",
+            "Done.\n\n**Shall I dig?**",
+            "**Peas** and **beans**\n\nAre in.",
+            "- **Peas**\n- beans",
+            "****\n\na",
+            &long,
+        ] {
+            assert_eq!(below_heading(text), text);
+        }
     }
 
     #[test]
