@@ -13,12 +13,15 @@ use ratatui::{
     Frame,
 };
 
+use super::grep::About;
 use super::listbox::{Frames, ListAct, ListBox};
 use super::review::{
     anchor_text, changed_text, kind_name, reference, short_date, superscript, who,
 };
 use super::App;
+use crate::document::formats::is_markdown;
 use crate::document::{CitedItem, Document};
+use crate::layout::wrap::shown_address;
 use crate::layout::{Anchor, AnchorKind, BlockKind, DocLayout, Pos, TextPos};
 use crate::reader::{review as marks_of, targets};
 use crate::vim::PickKind;
@@ -426,7 +429,10 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
             .collect(),
         PickKind::Links => anchors(AnchorKind::Link)
             .map(|a| {
-                let url = l.links.get(a.id).cloned().unwrap_or_default();
+                let url = l
+                    .links
+                    .get(a.id)
+                    .map_or_else(String::new, |l| shown_address(l));
                 PickItem::new(a.start, one_line(&anchor_text(l, a)), url)
             })
             .collect(),
@@ -462,11 +468,16 @@ impl App {
         }
     }
 
-    /// `gr`: where the work under the cursor is cited, as LSP's references.
+    /// `gr`: where the work under the cursor is cited, as LSP's references;
+    /// where there is none in a note, the notes that link to it.
     pub(super) fn references(&mut self) {
         let t = self.tab.layout.text_pos(self.tab.reader.cursor);
         match marks_of::works_at(&self.tab.document, &self.tab.layout, t) {
             Some((entries, works)) => self.open_source(Source::CitedAt(entries, works), ""),
+            None if is_markdown(self.tab.path()) && !crate::piped::is_piped(self.tab.path()) => {
+                let note = super::open::absolute(self.tab.path());
+                self.open_mentions(About::LinksTo(note));
+            }
             None => {
                 self.message = Some("No citation or reference-list entry here".into());
             }

@@ -11,6 +11,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::document::formats::is_markdown;
 use crate::layout::wrap::MISSING;
 
 /// `https:`, `mailto:`, `zotero:`, but not `C:`.
@@ -47,9 +48,12 @@ pub enum Breaks {
 
 /// The notes a file belongs with.
 pub struct Vault {
-    root: PathBuf,
-    /// The folder of the file itself.
+    pub root: PathBuf,
+    /// The file itself, and its folder.
+    file: PathBuf,
     folder: PathBuf,
+    /// The file is shown inside another: links within it name it too.
+    pub inside: bool,
     pub breaks: Breaks,
     names: OnceLock<Arc<Names>>,
     /// What is in the folders looked into.
@@ -74,7 +78,9 @@ impl Vault {
             breaks,
             names: OnceLock::new(),
             folders: Mutex::default(),
+            file: file.to_path_buf(),
             folder,
+            inside: false,
         }
     }
 
@@ -162,7 +168,7 @@ impl Vault {
     pub fn wikilink(&self, target: &str) -> String {
         let (name, place) = split_place(target);
         if name.is_empty() {
-            return place;
+            return self.here(place);
         }
         match self.find(name) {
             Some(path) => format!("{}{place}", path.display()),
@@ -170,10 +176,34 @@ impl Vault {
         }
     }
 
+    /// `#place` in the file itself.
+    fn here(&self, place: String) -> String {
+        match self.inside {
+            true => format!("{}{place}", self.file.display()),
+            false => place,
+        }
+    }
+
+    /// The note that `![[target]]`, or `![](target)`, shows the text of, and
+    /// which part of it.
+    pub fn note(&self, target: &str, wikilink: bool) -> Option<(PathBuf, String)> {
+        let (name, place) = split_place(target);
+        let path = match (name, wikilink) {
+            ("", _) if place.len() > 1 => self.file.clone(),
+            (name, true) => self.find(name)?,
+            (name, false) => self.file(&decode(name))?,
+        };
+        let place = match wikilink {
+            true => place,
+            false => decode(&place),
+        };
+        (is_markdown(&path) && path.is_file()).then_some((path, place))
+    }
+
     /// The target of `[words](target)` as `RunMeta::link` keeps it.
     pub fn link(&self, target: &str) -> String {
         if target.starts_with('#') {
-            return decode(target);
+            return self.here(decode(target));
         }
         let target = match target.strip_prefix("file://") {
             Some(path) => path,
@@ -289,7 +319,7 @@ fn strict_line_breaks(root: &Path) -> bool {
 }
 
 /// For comparing names: composed characters, lower case.
-fn fold(name: &str) -> String {
+pub fn fold(name: &str) -> String {
     name.nfc().flat_map(char::to_lowercase).collect()
 }
 
@@ -333,15 +363,15 @@ pub fn decode(s: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
-/// The files under `root` by name, listed again after a while.
+/// The files under `root` by name, listed again after a while. Of several
+/// threads that ask, one lists them and the others wait for it.
 fn names_in(root: &Path) -> Arc<Names> {
     type Lists = HashMap<PathBuf, (Instant, Arc<Names>)>;
     static LISTS: Lazy<Mutex<Lists>> = Lazy::new(Default::default);
-    if let Ok(lists) = LISTS.lock() {
-        if let Some((at, names)) = lists.get(root) {
-            if at.elapsed() < FRESH {
-                return names.clone();
-            }
+    let mut lists = LISTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, names)) = lists.get(root) {
+        if at.elapsed() < FRESH {
+            return names.clone();
         }
     }
     let mut names = Names::new();
@@ -358,9 +388,7 @@ fn names_in(root: &Path) -> Arc<Names> {
         names.entry(name).or_default().push(entry.into_path());
     }
     let names = Arc::new(names);
-    if let Ok(mut lists) = LISTS.lock() {
-        lists.insert(root.to_path_buf(), (Instant::now(), names.clone()));
-    }
+    lists.insert(root.to_path_buf(), (Instant::now(), names.clone()));
     names
 }
 

@@ -4,9 +4,12 @@
 //! kept beside them as [`Frame`]s.
 
 mod breaks;
+mod embed;
 mod html;
 mod inline;
 pub mod links;
+pub mod mentions;
+mod table;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -18,9 +21,12 @@ use comrak::{parse_document, Arena, Options};
 use super::highlight;
 use super::loader::{build_metadata, extract_title};
 use super::models::*;
+use crate::layout::wrap::{MISSING, TAG};
+use embed::Embedded;
 use html::{Part, Tag};
 use inline::{Inline, Piece};
 use links::{Breaks, Vault};
+use table::Table;
 
 /// Read the Markdown file at `path`.
 pub fn load(path: &Path, image_options: ImageOptions) -> Result<Document> {
@@ -53,7 +59,7 @@ fn options() -> Options<'static> {
     let e = &mut options.extension;
     e.strikethrough = true;
     // One tilde strikes nothing in Obsidian: `5~10 km`. This keeps it apart
-    // from two, to be shown as it is written.
+    // from two: `H~2~O` is small, and anything else shown as it is written.
     e.subscript = true;
     e.table = true;
     e.autolink = true;
@@ -81,8 +87,8 @@ pub fn parse(text: &str, path: &Path) -> Document {
     let arena = Arena::new();
     let root = parse_document(&arena, &text, &options());
 
-    let mut reader = Reader::new(&vault);
-    if vault.breaks == Breaks::Meant {
+    let mut reader = Reader::new(vault, &path);
+    if reader.vault.breaks == Breaks::Meant {
         reader.breaks = breaks::meant(&text, root);
     }
     // Notes are numbered by their definitions, which comrak puts in the
@@ -97,26 +103,13 @@ pub fn parse(text: &str, path: &Path) -> Document {
     for (i, (_, name)) in definitions.iter().enumerate() {
         reader.notes.insert(name.clone(), i);
     }
+    reader.numbered = definitions.len();
     reader.blocks(root);
     reader.close_details(0);
-
-    let notes = definitions
-        .iter()
-        .enumerate()
-        .map(|(i, (node, _))| {
-            let runs = reader.note(node);
-            let line = |runs: &Vec<FormattedRun>| -> String {
-                runs.iter().map(|r| r.text.as_str()).collect()
-            };
-            Note {
-                kind: NoteKind::Footnote,
-                id: i as i64 + 1,
-                number: i + 1,
-                text: runs.iter().map(line).collect::<Vec<_>>().join("\n"),
-                runs,
-            }
-        })
-        .collect();
+    for (i, (node, _)) in definitions.iter().enumerate() {
+        reader.footnote(i, node);
+    }
+    reader.footnotes.sort_by_key(|n| n.number);
     let words = text.split_whitespace().count();
     let mut document = Document {
         title: reader.title.take().unwrap_or_else(|| extract_title(&path)),
@@ -124,7 +117,7 @@ pub fn parse(text: &str, path: &Path) -> Document {
         elements: reader.elements,
         image_options: ImageOptions::default(),
         comments: Vec::new(),
-        notes,
+        notes: reader.footnotes,
         citations: reader.citations,
         extra: Extra {
             frames: reader.frames,
@@ -143,14 +136,20 @@ pub fn parse(text: &str, path: &Path) -> Document {
 fn is_picture(target: &str) -> bool {
     let name = target.split(['?', '#']).next().unwrap_or(target);
     let extension = name.rsplit('.').next().unwrap_or_default();
-    ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp"]
-        .iter()
-        .any(|e| extension.eq_ignore_ascii_case(e))
+    [
+        "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "svg", "pdf",
+    ]
+    .iter()
+    .any(|e| extension.eq_ignore_ascii_case(e))
+        // Of a PDF, only the first page is drawn.
+        && !target
+            .split_once("#page=")
+            .is_some_and(|(_, page)| page.trim() != "1")
 }
 
 /// Makes the elements while walking comrak's tree.
-struct Reader<'v> {
-    vault: &'v Vault,
+struct Reader {
+    vault: Vault,
     title: Option<String>,
     /// The lines whose break is meant.
     breaks: HashSet<usize>,
@@ -163,16 +162,23 @@ struct Reader<'v> {
     citations: Vec<Citation>,
     /// Each footnote's number, less one, by name.
     notes: HashMap<String, usize>,
+    footnotes: Vec<Note>,
+    /// How many footnotes have a number.
+    numbered: usize,
     /// What the next element stands in.
     inside: Vec<Frame>,
     /// List items waiting for the end of their list.
     items: Vec<ListItem>,
     /// `<details>` not closed yet.
     details: Vec<usize>,
+    /// The HTML table being read.
+    table: Option<Table>,
+    embedded: Embedded,
 }
 
-impl<'v> Reader<'v> {
-    fn new(vault: &'v Vault) -> Self {
+impl Reader {
+    /// For the file at `path`.
+    fn new(vault: Vault, path: &Path) -> Self {
         Reader {
             vault,
             title: None,
@@ -184,9 +190,13 @@ impl<'v> Reader<'v> {
             depth: 0,
             citations: Vec::new(),
             notes: HashMap::new(),
+            footnotes: Vec::new(),
+            numbered: 0,
             inside: Vec::new(),
             items: Vec::new(),
             details: Vec::new(),
+            table: None,
+            embedded: Embedded::new(path),
         }
     }
 
@@ -235,6 +245,12 @@ impl<'v> Reader<'v> {
 
     fn block<'a>(&mut self, node: &'a AstNode<'a>) {
         let value = node.data.borrow().value.clone();
+        if !matches!(value, NodeValue::HtmlBlock(_)) {
+            if self.table.as_mut().is_some_and(|t| t.cell().is_some()) {
+                return self.in_cell(node);
+            }
+            self.close_table();
+        }
         match value {
             NodeValue::FrontMatter(text) => self.properties(&text),
             NodeValue::Heading(h) => self.heading(node, h.level),
@@ -250,7 +266,7 @@ impl<'v> Reader<'v> {
                 let title = node
                     .children()
                     .find(|n| matches!(n.data.borrow().value, NodeValue::CalloutTitle));
-                let mut runs = title.map(|n| self.runs(n).0).unwrap_or_default();
+                let mut runs = title.map(|n| self.line(n)).unwrap_or_default();
                 let mut title = one_line(&mut runs);
                 if title.is_empty() {
                     title = capitalized(&callout.callout_type);
@@ -335,11 +351,23 @@ impl<'v> Reader<'v> {
             closed: true,
         });
         // Without a language named: `highlight::all` knows what it is.
-        self.add(DocumentElement::CodeBlock {
+        let index = self.add(DocumentElement::CodeBlock {
             text: body.to_string(),
             language: None,
             tokens: Vec::new(),
         });
+        let mut runs = Vec::new();
+        let mut at = 0;
+        for (from, to) in mentions::tags_in_properties(body) {
+            runs.push(plain(body[at..from].to_string()));
+            let mut tag = plain(body[from..to].to_string());
+            tag.meta.link = Some(format!("{TAG}{}", tag.text));
+            runs.push(tag);
+            at = to;
+        }
+        if !runs.is_empty() {
+            self.titles.insert(index, runs);
+        }
     }
 
     fn heading<'a>(&mut self, node: &'a AstNode<'a>, level: u8) {
@@ -380,8 +408,8 @@ impl<'v> Reader<'v> {
         }
     }
 
-    /// The runs of `node` with its pictures after them, for where a picture
-    /// cannot stand in the text.
+    /// The runs of `node` with its pictures and embedded notes after them,
+    /// for where those cannot stand in the text.
     fn runs<'a>(&mut self, node: &'a AstNode<'a>) -> (Vec<FormattedRun>, Vec<Piece>) {
         let mut runs = Vec::new();
         let mut pictures = Vec::new();
@@ -389,7 +417,7 @@ impl<'v> Reader<'v> {
             match piece {
                 Piece::Run(run) => runs.push(run),
                 Piece::Math(latex) => runs.push(plain(format!("${latex}$"))),
-                Piece::Picture { .. } => pictures.push(piece),
+                Piece::Picture { .. } | Piece::Note { .. } => pictures.push(piece),
                 Piece::Place(name) => {
                     let here = (self.elements.len(), self.items.len());
                     self.places.insert(name, here);
@@ -397,6 +425,30 @@ impl<'v> Reader<'v> {
             }
         }
         (runs, pictures)
+    }
+
+    /// The runs of `node` alone, its pictures and embedded notes as links.
+    fn line<'a>(&mut self, node: &'a AstNode<'a>) -> Vec<FormattedRun> {
+        let (mut runs, pictures) = self.runs(node);
+        for picture in pictures {
+            let (words, link) = match picture {
+                Piece::Picture {
+                    target,
+                    description,
+                    ..
+                } => {
+                    let link = self.vault.link(&target);
+                    let named = !description.is_empty();
+                    (if named { description } else { target }, link)
+                }
+                Piece::Note { path, place, name } => (name, format!("{}{place}", path.display())),
+                _ => continue,
+            };
+            let mut run = plain(words);
+            run.meta.link = Some(link);
+            runs.push(run);
+        }
+        runs
     }
 
     /// A paragraph; pictures and display equations in it stand by
@@ -410,7 +462,7 @@ impl<'v> Reader<'v> {
                     self.text(&mut runs);
                     self.equation(&latex);
                 }
-                Piece::Picture { .. } => {
+                Piece::Picture { .. } | Piece::Note { .. } => {
                     self.text(&mut runs);
                     self.pictures(vec![piece]);
                 }
@@ -458,14 +510,23 @@ impl<'v> Reader<'v> {
 
     fn pictures(&mut self, pictures: Vec<Piece>) {
         for picture in pictures {
-            let Piece::Picture {
-                target,
-                wikilink,
-                description,
-                width,
-            } = picture
-            else {
-                continue;
+            let (target, wikilink, description, width) = match picture {
+                Piece::Picture {
+                    target,
+                    wikilink,
+                    description,
+                    width,
+                } => (target, wikilink, description, width),
+                Piece::Note { path, place, name } => {
+                    self.embed(&path, &place, name);
+                    continue;
+                }
+                _ => continue,
+            };
+            // `plan.pdf#page=1`
+            let target = match target.split_once("#page=") {
+                Some((name, _)) => name.to_string(),
+                None => target,
             };
             let file = match wikilink {
                 true => self.vault.find(&target),
@@ -478,19 +539,30 @@ impl<'v> Reader<'v> {
             };
             let Some(file) = file else {
                 let mut run = plain(format!("{description} (no such file: {target})"));
-                run.meta.link = Some(format!("{}{target}", crate::layout::wrap::MISSING));
+                run.meta.link = Some(format!("{}{target}", MISSING));
                 self.add(DocumentElement::Paragraph { runs: vec![run] });
                 continue;
             };
+            // A drawing may be more than what is shown of it, a PDF of many
+            // pages: its name opens it.
+            let drawing = crate::vector::is_drawing(&file).then(|| {
+                let mut run = plain(description.clone());
+                run.meta.link = Some(file.display().to_string());
+                vec![run]
+            });
             // Its own size, or the one asked for: an icon is not a figure.
-            let own = image::image_dimensions(&file).ok().map(|(w, _)| w);
-            self.add(DocumentElement::Image {
+            let own = match drawing {
+                Some(_) => None,
+                None => image::image_dimensions(&file).ok().map(|(w, _)| w),
+            };
+            let index = self.add(DocumentElement::Image {
                 description,
                 width: width.or(own),
                 height: None,
                 relationship_id: None,
                 image_path: Some(file),
             });
+            self.titles.extend(drawing.map(|runs| (index, runs)));
         }
     }
 
@@ -553,23 +625,7 @@ impl<'v> Reader<'v> {
         for row in node.children() {
             let mut cells = Vec::new();
             for (c, cell) in row.children().enumerate() {
-                let (mut runs, pictures) = self.runs(cell);
-                for picture in pictures {
-                    if let Piece::Picture {
-                        target,
-                        description,
-                        ..
-                    } = picture
-                    {
-                        let words = match description.is_empty() {
-                            true => target.clone(),
-                            false => description,
-                        };
-                        let mut run = plain(words);
-                        run.meta.link = Some(self.vault.link(&target));
-                        runs.push(run);
-                    }
-                }
+                let runs = self.line(cell);
                 let content: String = runs.iter().map(|r| r.text.as_str()).collect();
                 let mut cell = TableCell::new(content);
                 cell.mark(&runs);
@@ -606,11 +662,30 @@ impl<'v> Reader<'v> {
         }
     }
 
-    /// Close the `<details>` opened after the first `keep`.
+    /// Close the `<details>` opened after the first `keep`, and the table.
     fn close_details(&mut self, keep: usize) {
+        self.close_table();
         while self.details.len() > keep {
             if let Some(first) = self.details.pop() {
                 self.close_fold(first);
+            }
+        }
+    }
+
+    fn close_table(&mut self) {
+        if let Some(table) = self.table.take().and_then(Table::done) {
+            self.add(DocumentElement::Table { table });
+        }
+    }
+
+    /// Markdown between `<td>` and `</td>`.
+    fn in_cell<'a>(&mut self, node: &'a AstNode<'a>) {
+        for runs in self.paragraphs(node) {
+            if let Some(table) = &mut self.table {
+                table.new_line();
+                if let Some(cell) = table.cell() {
+                    cell.extend(runs);
+                }
             }
         }
     }
@@ -627,10 +702,12 @@ impl<'v> Reader<'v> {
                 Part::Text(text) => {
                     // White space is for the one who writes HTML.
                     let mut words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let out = match (&mut summary, &mut heading) {
-                        (Some(summary), _) => summary,
-                        (None, Some((_, heading))) => heading,
-                        (None, None) => &mut runs,
+                    let cell = self.table.as_mut().and_then(Table::cell);
+                    let out = match (cell, &mut summary, &mut heading) {
+                        (Some(cell), ..) => cell,
+                        (_, Some(summary), _) => summary,
+                        (_, None, Some((_, heading))) => heading,
+                        (_, None, None) => &mut runs,
                     };
                     let ended = out.last().is_none_or(|r| r.text.ends_with([' ', '\n']));
                     if words.is_empty() {
@@ -655,7 +732,32 @@ impl<'v> Reader<'v> {
                 Part::Tag(tag) => tag,
             };
             let on = !tag.closes;
+            if let Some(table) = &mut self.table {
+                if table.tag(&tag) {
+                    self.text(&mut runs);
+                    self.close_table();
+                    continue;
+                }
+                // Blocks in a cell are lines of it.
+                const BLOCKS: &str = " p div ul ol li h1 h2 h3 h4 h5 h6 br blockquote details ";
+                if table.cell().is_some() && BLOCKS.contains(&format!(" {} ", tag.name)) {
+                    table.new_line();
+                    if let Some(cell) = table.cell().filter(|_| on && tag.name == "li") {
+                        cell.push(plain("• ".into()));
+                    }
+                    continue;
+                }
+                if table.cell().is_some() && tag.name == "table" {
+                    continue;
+                }
+            }
             match tag.name.as_str() {
+                "table" if on => {
+                    self.text(&mut runs);
+                    self.close_table();
+                    self.table = Some(Table::default());
+                }
+                "caption" => self.text(&mut runs),
                 "details" if on => {
                     self.text(&mut runs);
                     let first = self.add(DocumentElement::Fold {
@@ -682,12 +784,11 @@ impl<'v> Reader<'v> {
                         self.add_heading(level, runs);
                     }
                 }
-                "p" | "div" | "table" | "ul" | "ol" | "center" | "section" | "blockquote" => {
+                "p" | "div" | "ul" | "ol" | "center" | "section" | "blockquote" => {
                     self.text(&mut runs)
                 }
-                "br" | "tr" if !runs.is_empty() => runs.push(plain("\n".into())),
+                "br" if !runs.is_empty() => runs.push(plain("\n".into())),
                 "li" if on => runs.push(plain("\n• ".into())),
-                "td" | "th" if !on => runs.push(plain("  ".into())),
                 "hr" => {
                     self.text(&mut runs);
                     self.add(DocumentElement::PageBreak);
@@ -724,7 +825,8 @@ impl<'v> Reader<'v> {
     fn html_picture(&mut self, tag: &Tag, runs: &mut Vec<FormattedRun>, link: &Option<String>) {
         let Some(src) = tag.get("src") else { return };
         let description = tag.get("alt").unwrap_or_default().to_string();
-        if !html::is_web(src) && is_picture(src) {
+        let cell = self.table.as_mut().and_then(Table::cell).is_some();
+        if !html::is_web(src) && is_picture(src) && !cell {
             self.text(runs);
             let width = tag.get("width").and_then(|w| w.parse().ok());
             return self.pictures(vec![Piece::Picture {
@@ -738,17 +840,32 @@ impl<'v> Reader<'v> {
             true => src.rsplit('/').next().unwrap_or(src).to_string(),
             false => description,
         };
+        let mut run = plain(name);
+        run.meta.link = link.clone().or_else(|| Some(self.vault.link(src)));
+        let runs = self.table.as_mut().and_then(Table::cell).unwrap_or(runs);
         if !runs.is_empty() {
             runs.push(plain(" ".into()));
         }
-        let mut run = plain(name);
-        run.meta.link = link.clone().or_else(|| Some(self.vault.link(src)));
         runs.push(run);
     }
 
-    /// A footnote's paragraphs; the items of a list and the lines of code in
-    /// it are paragraphs too.
-    fn note<'a>(&mut self, node: &'a AstNode<'a>) -> Vec<Vec<FormattedRun>> {
+    /// Keep the footnote `node`, the one after `before` others.
+    fn footnote<'a>(&mut self, before: usize, node: &'a AstNode<'a>) {
+        let runs = self.paragraphs(node);
+        let line =
+            |runs: &Vec<FormattedRun>| -> String { runs.iter().map(|r| r.text.as_str()).collect() };
+        self.footnotes.push(Note {
+            kind: NoteKind::Footnote,
+            id: before as i64 + 1,
+            number: before + 1,
+            text: runs.iter().map(line).collect::<Vec<_>>().join("\n"),
+            runs,
+        });
+    }
+
+    /// The paragraphs in `node`, a footnote or what a cell holds; the items
+    /// of a list and the lines of code in it are paragraphs too.
+    fn paragraphs<'a>(&mut self, node: &'a AstNode<'a>) -> Vec<Vec<FormattedRun>> {
         let mut out = Vec::new();
         for n in node.descendants() {
             let literal = match &n.data.borrow().value {
@@ -769,11 +886,11 @@ impl<'v> Reader<'v> {
                     let mut runs = Vec::new();
                     if matches!(n.data.borrow().value, NodeValue::TableRow(_)) {
                         for cell in n.children() {
-                            runs.extend(self.runs(cell).0);
+                            runs.extend(self.line(cell));
                             runs.push(plain("  ".into()));
                         }
                     } else {
-                        runs = self.runs(n).0;
+                        runs = self.line(n);
                     }
                     if !one_line(&mut runs).is_empty() {
                         out.push(runs);
@@ -810,6 +927,31 @@ fn one_line(runs: &mut Vec<FormattedRun>) -> String {
     }
     runs.retain(|r| !r.text.is_empty());
     runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+/// The lines of `runs` without the space around them, and no empty ones.
+fn lines_only(runs: &mut Vec<FormattedRun>) {
+    let mut ended = true;
+    for run in runs.iter_mut() {
+        let mut text = String::new();
+        for c in run.text.chars() {
+            match c {
+                '\n' if ended => {}
+                ' ' if ended => {}
+                c => text.push(c),
+            }
+            ended = c == '\n' || (ended && c == ' ');
+        }
+        run.text = text;
+    }
+    while let Some(last) = runs.last_mut() {
+        last.text.truncate(last.text.trim_end().len());
+        if !last.text.is_empty() {
+            break;
+        }
+        runs.pop();
+    }
+    runs.retain(|r| !r.text.is_empty());
 }
 
 fn plain(text: String) -> FormattedRun {

@@ -12,6 +12,16 @@ use crate::document::{FormattedRun, RevisionKind, RunMeta, TextFormatting};
 
 /// How the target of a link to nothing starts (see `RunMeta::link`).
 pub const MISSING: &str = "missing:";
+/// What the link of a `#tag` starts with; the tag follows.
+pub const TAG: &str = "tag:";
+
+/// A link's address for the reader to see: a tag as it is written.
+pub fn shown_address(link: &str) -> String {
+    match link.strip_prefix(TAG) {
+        Some(tag) => format!("#{tag}"),
+        None => link.to_string(),
+    }
+}
 
 /// One grapheme of a paragraph, with its style and source char index.
 pub struct Grapheme<'a> {
@@ -47,8 +57,7 @@ pub fn run_style(f: &TextFormatting, color: bool) -> Style {
 /// `style` with the review marks of `meta`: insertions underlined, deletions
 /// struck through, and with colour: insertions green, deletions red,
 /// commented text on a dim yellow background, links in the accent colour and
-/// underlined, citations in the accent colour, tags standing back, code on a
-/// fill.
+/// underlined, citations and tags in the accent colour, code on a fill.
 pub fn review_style(
     mut style: Style,
     meta: &RunMeta,
@@ -70,8 +79,10 @@ pub fn review_style(
         if color {
             style = style.fg(background.muted());
         }
-    } else if meta.link.is_some() {
-        style = style.add_modifier(Modifier::UNDERLINED);
+    } else if let Some(link) = &meta.link {
+        if !link.starts_with(TAG) {
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
         if color && meta.change.is_none() {
             style = style.fg(background.accent());
         }
@@ -109,9 +120,6 @@ pub fn graphemes(
     let mut ch = 0;
     for run in runs {
         let mut style = run_style(&run.formatting, color);
-        if color && run.formatting.tag {
-            style = style.fg(background.muted());
-        }
         if color && run.formatting.code {
             style = style.bg(background.fill());
         }

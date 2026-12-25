@@ -122,7 +122,7 @@ Documents with tracked changes open in Markup: insertions in green, deletions in
 | `]r` `[r` | Select the next / previous citation |
 | `Enter` | The full references. With several works, `j`/`k` choose one, `Enter` opens its DOI, `z` shows it in Zotero, `d` jumps to its reference-list entry, `y` copies the reference |
 | `gd` | The citation's entry in the reference list (`Ctrl-o` back) |
-| `gr` | Every place the work is cited, from a citation or from its reference-list entry (with several works, any of them) |
+| `gr` | Every place the work is cited, from a citation or from its reference-list entry (with several works, any of them). Elsewhere in a Markdown note: the notes that link to it |
 | `gx` | Open the cited work's DOI or link in the browser |
 | `gz` | Show the cited work in Zotero |
 | `Space y y` | Copy the Better BibTeX citekey |
@@ -146,15 +146,22 @@ wodu reads standard Markdown with tables, footnotes and task lists, and what Obs
 |-------------|----------|
 | Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
 | `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
-| `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
+| `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey. `gr` lists the notes that link to the one you read |
+| `#tag`, and `tags:` in the properties | A link to the list of your notes with that tag, or with one below it (`#tag/part`) |
+| `![[note]]`, `![[note#heading]]`, `![[note#^block]]` | The note's text, or that part of it, beside a line; its name opens the note, and `za` folds it |
 | `file:///x.html`, `/Users/me/x.md`, `~/x.md:10`, in text or `code` | A link too, if the file is there. What wodu does not read opens in its own app |
-| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
+| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. SVG files too, and the first page of a PDF; `Enter` on the name below opens the file. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
 | ```` ```mermaid ```` | The diagram: a picture where the terminal shows pictures and [merman-cli](https://github.com/Latias94/merman) is installed (in colours that suit the page; `Enter` opens it full size in its author's), else drawn with lines and letters. Copying it gives its code, and `Space u m` shows the code |
+| `<table>` | A table, with its joined cells |
+| `H~2~O`, `10^-3^`, `:tomato:` | H₂O, 10⁻³, 🍅 |
+| `status:: growing`, `[due:: Friday]` | A field, its key in bold |
 | `$x^2$`, `$$…$$` | Maths, drawn as Word's equations are: `\alpha^2` as α², fractions and matrices on lines of their own |
 
 Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it stays one too, except in files wrapped at a column by an editor, whose lines are joined.
+
+The lists of `gr` and of a tag look in your library folders and in the vault the note is in. Words you type narrow them, and `Enter` opens the note at that place.
 
 A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
 
@@ -265,7 +272,7 @@ There is no cursor while reading: the page scrolls.
 |------|--------|
 | `Enter` | Open it: a link opens in the browser, or here when it leads to a document; a citation, comment, change or note shows its details (the full references, the comment thread, who changed what and when); a figure or table comes to the top |
 | `y`, `yy` | Copy it (a comment with its author, a citation's references, a link's address, a caption); `yy` copies a comment's text alone. Nothing selected: the paragraph at the top |
-| `gd`, `gr` | Its entry in the reference list (or a note's text); every place its work is cited |
+| `gd`, `gr` | Its entry in the reference list (or a note's text); every place its work is cited (elsewhere in a note, what links to it) |
 | `gz`, `gx` | Show the cited work in Zotero; open the link or DOI |
 
 </details>
@@ -473,7 +480,8 @@ wodu paper.docx --export ansi | less -R             # coloured text in a pager
 
 - Word's own table of contents is left out: the outline has the same headings. So are page headers and footers, and the text in charts and SmartArt.
 - An equation on its own line inside a table cell is shown in the cell's text, on one line.
-- Pictures in the table cells of a Markdown file are shown by name only.
+- Pictures and embedded notes in the table cells of a Markdown file are shown by name only.
+- Only the first page of a PDF is shown among a note's pictures; `![[paper.pdf#page=3]]` is a link.
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.
 - The AGU template's caption style carries an outline level, so its captions appear as headings.
 - An equation with LaTeX in it that wodu does not know is shown as LaTeX. Dataview queries are shown as code.
@@ -492,6 +500,6 @@ The documents in the pictures are invented: [`demo-manuscript.docx`](assets/demo
 
 ## Credits
 
-wodu began as a fork of [doxx](https://github.com/bgreenwell/doxx) by [@bgreenwell](https://github.com/bgreenwell), itself inspired by Charm's [Glow](https://github.com/charmbracelet/glow). Thank you both. It is built with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs), [comrak](https://crates.io/crates/comrak), [syntect](https://crates.io/crates/syntect), [nucleo](https://crates.io/crates/nucleo-matcher) and [ratatui-image](https://crates.io/crates/ratatui-image).
+wodu began as a fork of [doxx](https://github.com/bgreenwell/doxx) by [@bgreenwell](https://github.com/bgreenwell), itself inspired by Charm's [Glow](https://github.com/charmbracelet/glow). Thank you both. It is built with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs), [comrak](https://crates.io/crates/comrak), [syntect](https://crates.io/crates/syntect), [nucleo](https://crates.io/crates/nucleo-matcher), [ratatui-image](https://crates.io/crates/ratatui-image), [resvg](https://crates.io/crates/resvg) and [hayro](https://crates.io/crates/hayro).
 
 [MIT License](LICENSE).

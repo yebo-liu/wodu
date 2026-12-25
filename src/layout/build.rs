@@ -4,6 +4,7 @@
 mod table;
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use ratatui::style::{Color, Modifier, Style};
 use unicode_segmentation::UnicodeSegmentation;
@@ -681,24 +682,26 @@ impl Builder<'_> {
     fn figure(&mut self, index: usize, description: &str, extracted: bool) {
         let caption_style = self.muted().add_modifier(Modifier::ITALIC);
         let block = self.begin_block(index, BlockKind::Figure, description.to_string(), true);
-        match self.opts.figure_rows.get(&index) {
-            Some(&rows) if extracted && rows > 0 => {
-                self.picture(index, rows, block);
-                let mut lb = self.line();
-                lb.push(description, caption_style, Some(0));
-                self.push(lb, LineKind::Text, Some(block));
-            }
-            _ => {
-                let status = if extracted {
-                    " [Image available - use --images flag]"
-                } else {
-                    " [Image not extracted]"
-                };
-                let mut lb = self.line();
-                lb.push(description, caption_style, Some(0));
+        let rows = self.opts.figure_rows.get(&index).copied();
+        let rows = rows.filter(|&rows| extracted && rows > 0);
+        if let Some(rows) = rows {
+            self.picture(index, rows, block);
+        }
+        if let Some(runs) = self.titles.get(&index) {
+            // The name of a drawing opens it.
+            let gs = self.title_graphemes(block, description, Some(runs), caption_style);
+            self.wrapped(&gs, block, ("", caption_style), "");
+        } else {
+            let mut lb = self.line();
+            lb.push(description, caption_style, Some(0));
+            let status = match extracted {
+                true => " [Image available - use --images flag]",
+                false => " [Image not extracted]",
+            };
+            if rows.is_none() {
                 lb.push(status, self.muted(), None);
-                self.push(lb, LineKind::Text, Some(block));
             }
+            self.push(lb, LineKind::Text, Some(block));
         }
         self.end_block(block);
         self.blank();
@@ -914,6 +917,22 @@ impl Builder<'_> {
             self.fill(&mut lb, fill);
             self.push(lb, LineKind::Text, Some(block));
         }
+        // The tags in a note's properties are links, though not for `]u`
+        // while those are closed: it would open them in every note.
+        let mut linked: Vec<Range<usize>> = Vec::new();
+        if let Some(runs) = self.titles.get(&index) {
+            if !self.opts.folds.contains(&index.saturating_sub(1)) {
+                self.anchors(block, runs);
+            }
+            let mut at = 0;
+            for run in runs {
+                let start = at;
+                at += run.text.chars().count();
+                if run.meta.link.is_some() {
+                    linked.push(start..at);
+                }
+            }
+        }
         // The style of each character, from the stretches.
         let mut styles = tokens
             .iter()
@@ -947,7 +966,10 @@ impl Builder<'_> {
                     }
                     used = 0;
                 }
-                let style = fill.patch(self.token_style(token));
+                let style = match linked.iter().any(|l| l.contains(&offset)) {
+                    true => fill.patch(self.accent()),
+                    false => fill.patch(self.token_style(token)),
+                };
                 for part in g.split_inclusive(' ') {
                     lb.push_grapheme(part, style, Some(offset));
                 }
@@ -992,7 +1014,7 @@ impl Builder<'_> {
             "question" | "help" | "faq" | "warning" | "caution" | "attention" => Color::Yellow,
             "failure" | "fail" | "missing" | "danger" | "error" | "bug" => Color::Red,
             "example" => Color::Magenta,
-            "quote" | "cite" | "properties" => self.opts.background.muted(),
+            "quote" | "cite" | "properties" | "embed" => self.opts.background.muted(),
             _ => self.opts.background.accent(),
         }
     }

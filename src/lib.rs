@@ -19,6 +19,7 @@ pub mod mermaid;
 pub mod reader;
 pub mod terminal_image;
 pub mod theme;
+pub mod vector;
 pub mod vim;
 pub mod widgets;
 pub mod zotero;

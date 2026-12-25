@@ -26,6 +26,7 @@ mod state;
 pub mod terminal_image;
 mod theme;
 mod ui;
+mod vector;
 mod vim;
 mod widgets;
 mod zotero;

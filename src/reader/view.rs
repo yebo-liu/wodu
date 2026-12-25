@@ -175,7 +175,11 @@ impl ReaderState {
 
     /// Select the item at the cursor after a `]x` or heading move.
     fn select_here(&mut self, l: &DocLayout, mut target: Target) {
-        let mut at = l.text_pos(self.cursor);
+        // In a closed fold that is about to open, the cursor waits outside.
+        let mut at = match self.target {
+            Some((target, _)) => target,
+            None => l.text_pos(self.cursor),
+        };
         // `]v` stops at several kinds: the selection is of the one found.
         if target == Target::Review(ReviewKind::Any) {
             let found = review::at(l, at)

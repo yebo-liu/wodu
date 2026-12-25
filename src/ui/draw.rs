@@ -440,6 +440,10 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
+        "gr elsewhere in a Markdown note: the notes that link to it",
+    ),
+    (
+        "",
         "f a letter on every link, citation, comment, figure: press one",
     ),
     (

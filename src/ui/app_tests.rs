@@ -1580,10 +1580,85 @@ fn a_list_turns_into_the_others() {
 }
 
 #[test]
+fn a_note_lists_what_links_to_it() {
+    let dir = Folder::new("backlinks");
+    let filler = "Some other paragraph.\n\n".repeat(40);
+    let dune = dir.note("Dune.md", "# Dune\n\nSand.\n");
+    dir.note(
+        "Sea.md",
+        &format!("# Sea\n\n{filler}Near the [[dune|sand hill]] it is calm.\n\n{filler}"),
+    );
+    dir.note("deep/Wind.md", "It [moves](../Dune.md#top) dunes.\n");
+    dir.note("Other.md", "Dune, but no link. `[[Dune]]`\n");
+    let mut s = library(&dir);
+    s.app.open_path(&dune, Goes::Front);
+    s.settle();
+    s.keys("gr");
+    s.settle();
+    let text = s.text();
+    assert!(text.contains("Links to Dune.md 2 in 2 files"), "{text}");
+    s.keys("calm");
+    s.settle();
+    assert!(s.text().contains("Links to Dune.md 1 in 1 file"));
+    s.keys("\r");
+    s.settle();
+    assert_eq!(s.front(), "Sea.md");
+    assert!(s.text().contains("Near the sand hill"), "{}", s.text());
+    // The link is selected: Enter follows it back.
+    s.keys("\r");
+    s.settle();
+    assert_eq!(s.front(), "Dune.md");
+    // Nothing links here; and what is no note has no such list.
+    s.app.open_path(&dir.0.join("Other.md"), Goes::Front);
+    s.settle();
+    s.keys("gr");
+    s.settle();
+    assert!(s.text().contains("No note links here"), "{}", s.text());
+}
+
+#[test]
+fn a_tag_lists_the_notes_that_have_it() {
+    let dir = Folder::new("tags");
+    let one = dir.note("one.md", "---\ntags: [rock/old]\n---\nA #Rock here.\n");
+    dir.note("two.md", "---\ntags:\n  - rock\n---\n# Two\n\nText.\n");
+    dir.note("three.md", "Only #rocks and `#rock`.\n");
+    let mut s = library(&dir);
+    s.app.open_path(&one, Goes::Front);
+    s.settle();
+    // Those in the properties count once these are open.
+    s.keys("]u\r");
+    s.settle();
+    let text = s.text();
+    assert!(text.contains("Notes with #Rock 3 in 2 files"), "{text}");
+    s.keys("- rock\r");
+    s.settle();
+    s.keys("\r");
+    s.settle();
+    // The properties that have it are open, and the tag in them leads on.
+    assert_eq!(s.front(), "two.md");
+    assert!(s.text().contains("- rock"), "{}", s.text());
+    s.keys("]u\r");
+    s.settle();
+    assert!(s.text().contains("Notes with #rock 3"), "{}", s.text());
+}
+
+#[test]
+fn a_link_in_a_closed_callout_is_the_one_selected() {
+    let dir = Folder::new("closed_link");
+    dir.note("b.md", "Here.\n");
+    let text = "Top\n\n> [!note]- Closed\n> Words, then [[b]].\n\n[c](https://x.org)";
+    let mut s = Screen::reading(&dir.note("a.md", text));
+    s.keys("]u\r");
+    s.settle();
+    assert_eq!(s.front(), "b.md");
+}
+
+#[test]
 fn words_found_in_a_comment_lead_to_what_it_is_about() {
     let mut s = Screen::with(vec![reviewed()]);
     let wanted = super::grep::Wanted {
         query: "this so".into(),
+        about: None,
         text: "Is this so?".into(),
         nth: 0,
     };

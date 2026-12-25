@@ -1,5 +1,6 @@
 //! Searching inside files (`Space f s`, `Space f S`): the paragraphs of every
-//! document in the library or a folder that hold the words typed.
+//! document in the library or a folder that hold the words typed. The same
+//! list shows the notes that have a tag, and those that link to a note.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,10 +19,12 @@ use unicode_width::UnicodeWidthStr;
 use super::finder::{from_root, lit, short, turns, Scope};
 use super::listbox::{Frames, ListAct, ListBox};
 use super::{App, Goes};
-use crate::document::formats::is_plain;
+use crate::document::formats::{is_markdown, is_plain};
+use crate::document::markdown::links::{fold, Vault};
+use crate::document::markdown::mentions::{links_to, Tagged};
 use crate::finder::scan::{self, Scan};
-use crate::finder::text::{self, FileHits, Search, Words};
-use crate::layout::{search, AnchorKind, Query, TextPos};
+use crate::finder::text::{self, FileHits, Places, Search, Sought, Words};
+use crate::layout::{search, Anchor, AnchorKind, DocLayout, Query, TextPos};
 use crate::reader::review::{Selection, Target};
 use crate::vim::ReviewKind;
 
@@ -30,10 +33,42 @@ const PAUSE: Duration = Duration::from_millis(120);
 /// The search ends with this many rows: more words are needed, not more rows.
 const MOST: usize = 2000;
 
+/// What a list of paragraphs in notes is about. Words typed narrow it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum About {
+    Tag(String),
+    LinksTo(PathBuf),
+}
+
+impl About {
+    /// Finds it in the text of a note.
+    fn places(&self) -> Option<Places> {
+        Some(match self {
+            About::Tag(tag) => {
+                let tagged = Tagged::new(tag)?;
+                Arc::new(move |_, text| tagged.places(text))
+            }
+            About::LinksTo(note) => {
+                let note = note.clone();
+                Arc::new(move |from, text| links_to(text, from, &note))
+            }
+        })
+    }
+
+    /// What to light in the paragraphs.
+    fn words(&self) -> String {
+        match self {
+            About::Tag(tag) => format!("#{tag}"),
+            About::LinksTo(_) => String::new(),
+        }
+    }
+}
+
 /// A paragraph to go to once its file is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Wanted {
     pub query: String,
+    pub about: Option<About>,
     /// The paragraph as it was shown, and which matching one it is.
     pub text: String,
     pub nth: usize,
@@ -41,6 +76,7 @@ pub(super) struct Wanted {
 
 pub struct Grep {
     scope: Scope,
+    about: Option<About>,
     roots: Vec<PathBuf>,
     list: ListBox,
     /// The folders being read; None once they all are.
@@ -85,7 +121,7 @@ impl Grep {
         // Words typed further are in the files that had their beginnings.
         let narrower = self.whole
             && self.only_plain == only_plain
-            && !self.asked.is_empty()
+            && (self.about.is_some() || !self.asked.is_empty())
             && self
                 .asked
                 .split_whitespace()
@@ -106,16 +142,18 @@ impl Grep {
         self.whole = false;
         self.list.reset(0, 0);
         self.asked = query;
-        if !long_enough(&self.asked) {
+        let sought = Sought {
+            words: Words::new(&self.asked),
+            places: self.about.as_ref().and_then(About::places),
+        };
+        if sought.places.is_none() && (sought.words.is_none() || !long_enough(&self.asked)) {
             return;
         }
-        if let Some(words) = Words::new(&self.asked) {
-            let read: text::Reader = match self.scope {
-                Scope::Conversations => crate::claude::text_of,
-                _ => text::shared_text_of,
-            };
-            self.search = Some(text::start(self.files.clone(), Some(among), words, read));
-        }
+        let read: text::Reader = match self.scope {
+            Scope::Conversations => crate::claude::text_of,
+            _ => text::shared_text_of,
+        };
+        self.search = Some(text::start(self.files.clone(), Some(among), sought, read));
     }
 
     /// Take what the threads found; true when the screen changed.
@@ -135,7 +173,11 @@ impl Grep {
             self.scan = None;
             let used = app_used();
             let mut listed = std::mem::take(&mut self.listed);
-            listed.retain(|(path, _)| text::is_searchable(path));
+            listed.retain(|(path, _)| match &self.about {
+                Some(About::LinksTo(note)) => is_markdown(path) && path != note,
+                Some(About::Tag(_)) => is_markdown(path),
+                None => text::is_searchable(path),
+            });
             listed.sort_by(|(a, when_a), (b, when_b)| {
                 let used = |p: &PathBuf| used.get(p).copied().unwrap_or(0.0);
                 used(b)
@@ -204,7 +246,11 @@ impl Grep {
         Some((
             self.files.get(file)?.clone(),
             Wanted {
-                query: self.asked.clone(),
+                query: match &self.about {
+                    Some(about) => format!("{} {}", about.words(), self.asked).trim().into(),
+                    None => self.asked.clone(),
+                },
+                about: self.about.clone(),
                 text: hit.text.clone(),
                 nth: hit.nth,
             },
@@ -232,6 +278,24 @@ fn long_enough(query: &str) -> bool {
 impl App {
     pub(super) fn open_grep(&mut self, scope: Scope) {
         let roots = self.roots(&scope);
+        self.open_list(scope, roots, None);
+    }
+
+    /// The paragraphs of the reader's notes, those of the library and of the
+    /// vault the document is in, that have a tag or link to a note.
+    pub(super) fn open_mentions(&mut self, about: About) {
+        let mut roots = self.roots(&Scope::Library);
+        if self.library.folders.is_empty() {
+            roots.clear();
+        }
+        let vault = Vault::of(&super::open::absolute(self.tab.path())).root;
+        if !roots.iter().any(|r| vault.starts_with(r)) {
+            roots.push(vault);
+        }
+        self.open_list(Scope::Library, roots, Some(about));
+    }
+
+    fn open_list(&mut self, scope: Scope, roots: Vec<PathBuf>, about: Option<About>) {
         self.message = None;
         let scan = match scope {
             Scope::Conversations => crate::claude::scan(),
@@ -240,6 +304,7 @@ impl App {
         self.grep = Some(Grep {
             scan: Some(scan),
             scope,
+            about,
             roots,
             list: ListBox::default(),
             listed: Vec::new(),
@@ -319,7 +384,9 @@ impl App {
                 }
             }
             ListAct::Close => {
-                self.last_grep = self.grep.take().filter(|g| !g.asked.is_empty());
+                self.last_grep = self.grep.take();
+                let kept = |g: &Grep| g.about.is_some() || !g.asked.is_empty();
+                self.last_grep = self.last_grep.take().filter(kept);
                 return self.tab.blank && !self.opener.is_loading();
             }
         }
@@ -328,12 +395,18 @@ impl App {
 
     /// Go to the paragraph chosen from the list, its words lit as `/` does.
     pub(super) fn go_to_found(&mut self, wanted: &Wanted, jump: bool) {
-        let Some(words) = Words::new(&wanted.query) else {
-            return;
-        };
         let l = &self.tab.layout;
+        let links = match &wanted.about {
+            Some(About::LinksTo(note)) => links_in(l, note),
+            _ => Vec::new(),
+        };
+        let words = Words::new(&wanted.query);
+        let has = |text: &str| words.as_ref().is_some_and(|w| w.all_in(text));
         let blocks: Vec<usize> = (0..l.blocks.len())
-            .filter(|&b| words.all_in(&l.blocks[b].text))
+            .filter(|&b| match links.is_empty() {
+                true => has(&l.blocks[b].text),
+                false => links.iter().any(|a| a.start.block == b),
+            })
             .collect();
         // The file's text has marks and addresses that the page has not: the
         // paragraph that shares the most pieces with it is the one.
@@ -353,7 +426,6 @@ impl App {
             .map(|(b, (shared, ..))| (b, shared));
         // Words in a comment are not on the page, but what it is about is.
         let comment = || {
-            let has = |text: &str| words.all_in(text);
             let doc = &self.tab.document;
             l.anchors.iter().find(|a| {
                 a.kind == AnchorKind::Comment
@@ -373,6 +445,16 @@ impl App {
         };
         let mut selection = None;
         let to = match block {
+            Some(block) if !links.is_empty() => {
+                // The link itself is selected: the one that led here.
+                let link = links.iter().find(|a| a.start.block == block);
+                let at = link.map_or(TextPos { block, ch: 0 }, |a| a.start);
+                selection = link.map(|_| Selection {
+                    target: Target::Review(ReviewKind::Link),
+                    at,
+                });
+                at
+            }
             Some(block) => {
                 let text = l.blocks[block].text.to_lowercase();
                 let first = wanted.query.split_whitespace().max_by_key(|w| w.len());
@@ -401,7 +483,10 @@ impl App {
                     a.start
                 }
                 None => {
-                    self.message = Some(format!("“{}” is not in the text shown", wanted.query));
+                    self.message = Some(match &wanted.about {
+                        Some(About::LinksTo(_)) => "The link is not in the text shown".into(),
+                        _ => format!("“{}” is not in the text shown", wanted.query),
+                    });
                     return;
                 }
             },
@@ -443,7 +528,7 @@ impl App {
             }
         };
         let reading = if grep.reading() { "…" } else { "" };
-        let waiting = !long_enough(&asked(&grep.list.query).0);
+        let waiting = grep.about.is_none() && !long_enough(&asked(&grep.list.query).0);
         // Where the selected one is: the rows have no room for it.
         let foot = grep.wanted().map(|(path, _)| {
             let here = &grep.found[&grep.rows[grep.list.selected].0];
@@ -462,8 +547,12 @@ impl App {
         });
         let foot = foot.or_else(|| Some(turns(&grep.scope, "Ctrl-f finds by name")));
         let frames = Frames {
-            title: match grep.scope {
-                Scope::Conversations => format!("Search in conversations{count}{reading}"),
+            title: match (&grep.about, &grep.scope) {
+                (Some(About::Tag(tag)), _) => format!("Notes with #{tag}{count}{reading}"),
+                (Some(About::LinksTo(note)), _) => {
+                    format!("Links to {}{count}{reading}", super::open::file_name(note))
+                }
+                (_, Scope::Conversations) => format!("Search in conversations{count}{reading}"),
                 _ => format!("Search in files{count}{reading}{place}"),
             },
             rows: usize::MAX,
@@ -472,12 +561,16 @@ impl App {
             } else if grep.reading() {
                 "Reading…"
             } else {
-                "No matches"
+                match &grep.about {
+                    Some(About::LinksTo(_)) if grep.asked.is_empty() => "No note links here",
+                    _ => "No matches",
+                }
             },
             foot: foot.as_deref(),
             background,
         };
-        let words = Words::new(&grep.asked);
+        let lit = grep.about.as_ref().map_or_else(String::new, About::words);
+        let words = Words::new(&format!("{lit} {}", grep.asked));
         let mut list = std::mem::take(&mut grep.list);
         let (files, found, rows) = (&grep.files, &grep.found, &grep.rows);
         list.draw(f, area, rows.len(), frames, |row, width| {
@@ -525,6 +618,20 @@ fn row_line(
     }
     lit(&mut spans, &text, &hits, Style::default());
     Line::from(spans)
+}
+
+/// The links to `note`, in order.
+fn links_in(l: &DocLayout, note: &Path) -> Vec<Anchor> {
+    let note = fold(&note.to_string_lossy());
+    let leads = |a: &&Anchor| {
+        a.kind == AnchorKind::Link
+            && l.links.get(a.id).is_some_and(|link| {
+                let link = fold(link);
+                link.strip_prefix(&note)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
+            })
+    };
+    l.anchors.iter().filter(leads).copied().collect()
 }
 
 /// The letters and digits of `text`, small.

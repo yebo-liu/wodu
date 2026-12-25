@@ -17,6 +17,7 @@ use crate::document::{Document, DocumentElement};
 use crate::layout::{DocLayout, FigureRef};
 use crate::mermaid::{self, picture::Paper};
 use crate::theme::Background;
+use crate::vector;
 use crate::widgets::FigureSlot;
 
 /// Wider images are scaled down on load; a terminal column is never sharper.
@@ -25,6 +26,9 @@ const MAX_PIXELS_WIDE: u32 = 1600;
 const DIAGRAM_PIXELS_WIDE: u32 = 3600;
 /// Units of a diagram for a column: its words are as large as the text.
 const DIAGRAM_COLUMN: u32 = 9;
+
+/// The same for an SVG or PDF picture, in pixels of 1/96 inch.
+const DRAWING_COLUMN: f32 = 8.0;
 
 struct Figure {
     image: DynamicImage,
@@ -82,7 +86,17 @@ impl Figures {
         };
 
         let load = |path: &Path, width: Option<u32>, widest: u32, clear: bool| {
-            let mut image = super::colour::read(path)?;
+            // A drawing has no pixels of its own: it is as wide as its words
+            // ask for.
+            let mut drawn = None;
+            let mut image = match vector::is_drawing(path) {
+                true => {
+                    let drawing = vector::read(path)?;
+                    drawn = Some(drawing.width / DRAWING_COLUMN);
+                    drawing.image
+                }
+                false => super::colour::read(path)?,
+            };
             let clear = clear && image.color().has_alpha();
             if clear {
                 image = multiplied(&image);
@@ -96,10 +110,12 @@ impl Figures {
             let (w, h) = (image.width().max(1), image.height().max(1));
             Some(Figure {
                 aspect: h as f32 / w as f32 * cell_ratio,
-                most: width.map(|px| {
-                    let cell = u32::from(cell_w.max(1));
-                    px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
-                }),
+                most: width
+                    .map(|px| {
+                        let cell = u32::from(cell_w.max(1));
+                        px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
+                    })
+                    .or(drawn.map(|cols| cols.ceil().max(1.0) as u16)),
                 image,
                 clear,
                 drawn: None,

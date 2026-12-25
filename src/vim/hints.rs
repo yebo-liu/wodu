@@ -20,7 +20,7 @@ const G: &[Hint] = &[
     h("d", "Reference-list entry or note"),
     h("z", "Cited work in Zotero"),
     h("x", "Open link or DOI"),
-    h("r", "Where this work is cited"),
+    h("r", "Where a work is cited, or this note linked"),
 ];
 
 /// `g` in cursor mode: the motions too.
@@ -33,7 +33,7 @@ const G_CURSOR: &[Hint] = &[
     h("d", "Reference-list entry or note"),
     h("z", "Cited work in Zotero"),
     h("x", "Open link or DOI"),
-    h("r", "Where this work is cited"),
+    h("r", "Where a work is cited, or this note linked"),
 ];
 
 /// `g` in visual mode.
@@ -47,7 +47,7 @@ const G_VISUAL: &[Hint] = &[
     h("d", "Reference-list entry or note"),
     h("z", "Cited work in Zotero"),
     h("x", "Open link or DOI"),
-    h("r", "Where this work is cited"),
+    h("r", "Where a work is cited, or this note linked"),
 ];
 
 const G_INNER: &[Hint] = &[
@@ -237,7 +237,7 @@ const LEADER_ZOTERO: &[Hint] = &[
     h("z", "Show cited work in Zotero"),
     h("o", "Open DOI or link"),
     h("d", "Reference-list entry"),
-    h("r", "Where this work is cited"),
+    h("r", "Where a work is cited, or this note linked"),
     h("k", "Details"),
     h("y", "Copy references"),
     h("m", "Missing from reference list"),

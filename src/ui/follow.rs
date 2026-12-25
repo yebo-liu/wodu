@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use super::finder::Scope;
+use super::grep::About;
 use super::open::{absolute, file_name};
 use super::review::{self, open_external};
 use super::{App, Goes, LOOK_EVERY};
 use crate::document::formats;
 use crate::document::markdown::links::{decode, is_address, slug};
 use crate::document::DocumentElement;
-use crate::layout::wrap::MISSING;
+use crate::layout::wrap::{MISSING, TAG};
 use crate::layout::{Anchor, AnchorKind, Pos, TextPos};
 use crate::reader::{place, Mode};
 
@@ -34,6 +35,9 @@ impl App {
         if let Some(name) = link.strip_prefix(MISSING) {
             self.message = Some(format!("No such file: {name}"));
             return;
+        }
+        if let Some(tag) = link.strip_prefix(TAG) {
+            return self.open_mentions(About::Tag(tag.to_string()));
         }
         let markdown = formats::is_markdown(self.tab.path());
         if let Some(place) = link.strip_prefix('#') {

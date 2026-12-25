@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
 - **Headings fold in the outline**: `h` folds one and `l` opens it, `M` folds all and `R` opens all, as in Zotero Vim Plus; `zc` `zo` `za` `zM` `zR` work there too. A folded heading says how many it hides.
 
+- **What links here**: `gr` in a Markdown note lists the notes that link to it. Words typed narrow the list, and `Enter` opens the note at the link.
+- **Tags lead to your notes**: `Enter` (or `f` and its letter) on a `#tag`, in the text or in the properties, lists every note that has it.
+- **Embedded notes are shown**: `![[note]]`, `![[note#heading]]` and `![[note#^block]]` show that text where it is named, and fold.
+- **SVG pictures and PDFs** in a note are drawn: of a PDF, the first page. `Enter` on the name opens the file.
+- **HTML tables** in Markdown are tables, with joined cells, instead of lines of text.
+- `H~2~O`, `10^-3^` and `:tomato:` in Markdown are H₂O, 10⁻³ and 🍅, and Dataview's `key:: value` has its key in bold.
+
 ### Changed
 
 - **Bold lines that Claude writes as titles are headings** in its conversations: they are in the outline, fold, and `]s` stops at them.
@@ -24,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `]u` into a closed callout selects the link inside it, not the callout's title.
 - **Word's own lists are lists**: bullets by depth instead of `*`, long items indented under their text, and no blank line between short items. They are lists in the exports too.
 
 ## [0.6.0] - 2026-12-23

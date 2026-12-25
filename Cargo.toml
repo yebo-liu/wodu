@@ -76,6 +76,11 @@ comrak = { version = "1.4", default-features = false }
 syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy", "dump-load"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 mermaid-text = "0.58"
+emojis = "0.9"
+
+# Pictures made of lines and letters
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+hayro = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"

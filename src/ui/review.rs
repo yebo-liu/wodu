@@ -14,6 +14,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::App;
 use crate::document::view::{view_in_place, with_notes, ViewMode};
 use crate::document::{Citation, CitedItem, Document, NoteKind, Revision, RevisionKind};
+use crate::layout::wrap::shown_address;
 use crate::layout::{Anchor, AnchorKind, DocLayout, TextPos};
 use crate::reader::review::{self, Selection, Target};
 use crate::vim::{Command, ReviewKind, WindowCmd};
@@ -376,7 +377,7 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
             }
         }
         AnchorKind::Link => {
-            out.push(Line::raw(truncate(&l.links[a.id], width)));
+            out.push(Line::raw(truncate(&shown_address(&l.links[a.id]), width)));
         }
         AnchorKind::Own => {
             let h = &l.own[a.id];
@@ -445,7 +446,7 @@ pub(super) fn item_text(
                 refs.join("\n")
             }
         }
-        (Target::Review(ReviewKind::Link), Some(a)) => l.links.get(a.id)?.clone(),
+        (Target::Review(ReviewKind::Link), Some(a)) => shown_address(l.links.get(a.id)?),
         (Target::Review(ReviewKind::Note), Some(a)) => doc.notes.get(a.id)?.text.clone(),
         (Target::Review(ReviewKind::Change), Some(a)) => anchor_text(l, a),
         _ => {
@@ -736,7 +737,8 @@ pub fn popup(doc: &Document, l: &DocLayout, anchors: &[Anchor]) -> Option<Popup>
             AnchorKind::Link => {
                 kinds.push("Link");
                 lines.push(Line::styled("Link", bold));
-                lines.push(Line::styled(l.links[a.id].clone(), crate::theme::accent()));
+                let address = shown_address(&l.links[a.id]);
+                lines.push(Line::styled(address, crate::theme::accent()));
             }
             AnchorKind::Own => {
                 let h = &l.own[a.id];

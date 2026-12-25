@@ -241,13 +241,15 @@ fn citations_tags_and_handles() {
         .map(|r| r.text.as_str())
         .collect();
     assert_eq!(tags, ["#dune/sand", "#板块"]);
+    let link = run(&d, 0, "#dune/sand").meta.link.as_deref();
+    assert_eq!(link, Some("tag:dune/sand"));
 }
 
 #[test]
 fn links_lead_to_files() {
     let dir = Folder::new("md_links", &["n.md", "other note.md", ".obsidian/app.json"]);
     let d = parse(
-        "[[other note#Part|that]] [[gone]] [a](other%20note.md) [b](https://x.org) [c](#top) ![[other note]] [](other%20note.md)\n\nEnd ^here",
+        "[[other note#Part|that]] [[gone]] [a](other%20note.md) [b](https://x.org) [c](#top) [](other%20note.md)\n\nEnd ^here",
         &dir.0.join("n.md"),
     );
     let other = dir.0.join("other note.md").display().to_string();
@@ -257,7 +259,6 @@ fn links_lead_to_files() {
     assert_eq!(link("a"), other);
     assert_eq!(link("b"), "https://x.org");
     assert_eq!(link("c"), "#top");
-    assert_eq!(link("other note"), other);
     assert_eq!(d.extra.places["here"], (1, 0));
     assert_eq!(runs(&d, 1)[0].text, "End");
 }
@@ -349,7 +350,7 @@ fn pictures_stand_by_themselves() {
         runs(&d, 5)[0].meta.link.as_deref(),
         Some("https://x.org/a.png")
     );
-    assert_eq!(runs(&d, 6)[0].text, "paper.pdf");
+    assert_eq!(runs(&d, 6)[0].text, "paper.pdf (no such file: paper.pdf)");
 }
 
 #[test]
@@ -454,6 +455,190 @@ fn one_tilde_strikes_nothing() {
     let text: String = runs(&d, 0).iter().map(|r| r.text.as_str()).collect();
     assert_eq!(text, "depth 5~10 km and 20~30 km, gone and ~so~");
     assert!(run(&d, 0, "gone").formatting.strikethrough);
+}
+
+fn said(text: &str) -> String {
+    runs(&read(text), 0).iter().map(|r| &*r.text).collect()
+}
+
+#[test]
+fn small_characters_as_pandoc_writes_them() {
+    assert_eq!(said("H~2~O, (CH~3~)~2~ and V~max~"), "H₂O, (CH₃)₂ and Vₘₐₓ");
+    assert_eq!(
+        said("10^-3^ m, ^40^Ar/^39^Ar, x^2^"),
+        "10⁻³ m, ⁴⁰Ar/³⁹Ar, x²"
+    );
+    assert_eq!(said("A. Name^1,2^, B. Name^3^"), "A. Name¹,², B. Name³");
+    // Nothing small is meant, or there is no such character.
+    for text in [
+        "5~10~15 km",
+        "2^10^5",
+        "a^b and c^d",
+        "V~low~",
+        "x^Q^",
+        "x^1,^",
+    ] {
+        assert_eq!(said(text), text);
+    }
+    assert_eq!(said("`H~2~O x^2^`"), "H~2~O x^2^");
+}
+
+#[test]
+fn emoji_by_their_names() {
+    assert_eq!(said("A :tomato: and :+1:."), "A 🍅 and 👍.");
+    assert_eq!(said("[:book: Guide](https://x.org)"), "📖 Guide");
+    for text in ["at 10:30:45", "ratio 1:100:5", ":no_such_thing:", "a::b"] {
+        assert_eq!(said(text), text);
+    }
+    assert_eq!(said("`:tomato:`"), ":tomato:");
+}
+
+#[test]
+fn fields_have_a_key_that_stands_out() {
+    let d = read("status:: growing\nup:: [x](https://x.org)\n\n- due:: Friday\n\nIt is [seen:: twice] here. **Mood**:: good");
+    assert_eq!(show("status:: growing")[0], "status: growing");
+    assert!(run(&d, 0, "status").formatting.bold);
+    assert!(run(&d, 0, "up").formatting.bold);
+    assert!(run(&d, 0, "x").meta.link.is_some());
+    assert!(run(&d, 1, "due").formatting.bold);
+    assert!(run(&d, 2, "seen").formatting.bold);
+    let text: String = runs(&d, 2).iter().map(|r| &*r.text).collect();
+    assert_eq!(text, "It is [seen: twice] here. Mood: good");
+    for text in ["use std::fmt here", "a, b:: c", "see std::fs."] {
+        assert_eq!(said(text), text);
+    }
+}
+
+#[test]
+fn html_tables_are_tables() {
+    let table = |d: &Document, i: usize| match &d.elements[i] {
+        DocumentElement::Table { table } => table.clone(),
+        other => panic!("{other:?}"),
+    };
+    let content =
+        |row: &Vec<TableCell>| -> Vec<String> { row.iter().map(|c| c.content.clone()).collect() };
+    let d = read(
+        "<table>\n<caption>Peas</caption>\n<thead><tr><th>Plot</th><th align=\"right\">Yield</th></tr></thead>\n\
+         <tr><td><b>A</b><br>north</td><td>1 &lt; 2</td></tr>\n<tr><td><a href=\"https://x.org\">B</a></td></tr>\n</table>\n\nAfter",
+    );
+    assert_eq!(runs(&d, 0)[0].text, "Peas");
+    let t = table(&d, 1);
+    assert_eq!(content(&t.headers), ["Plot", "Yield"]);
+    assert_eq!(content(&t.rows[0]), ["A\nnorth", "1 < 2"]);
+    assert_eq!(content(&t.rows[1]), ["B", ""]);
+    assert!(t.rows[0][0].runs()[0].formatting.bold);
+    let link = &t.rows[1][0].runs()[0].meta.link;
+    assert_eq!(link.as_deref(), Some("https://x.org"));
+    assert_eq!(runs(&d, 2)[0].text, "After");
+
+    // Cells over several rows and columns, and no headers.
+    let d = read("<table><tr><td rowspan=2>a</td><td colspan=2>b</td></tr><tr><td>c</td><td>d</td></tr></table>");
+    let t = table(&d, 0);
+    assert!(t.headers.is_empty());
+    assert_eq!(content(&t.rows[0]), ["a", "b", ""]);
+    assert_eq!(content(&t.rows[1]), ["", "c", "d"]);
+    assert_eq!((t.rows[0][1].across, t.rows[1][0].joins_above), (1, true));
+
+    // Blank lines let Markdown into the cells.
+    let d = read("<table>\n<tr>\n<td>\n\nSome **bold**\n\n- one\n- two\n\n</td>\n<td>x</td>\n</tr>\n</table>\n\nAfter");
+    let t = table(&d, 0);
+    assert_eq!(content(&t.rows[0]), ["Some bold\none\ntwo", "x"]);
+    assert_eq!(runs(&d, 1)[0].text, "After");
+
+    // Never closed, empty, or in one another.
+    assert_eq!(show("<table><tr><td>a\n\nAfter").last().unwrap(), "After");
+    assert_eq!(show("<table></table>\n\nAfter"), ["After"]);
+    let d = read(
+        "<table><tr><td>a<table><tr><td>b</td><td>c</td></tr></table></td><td>d</td></tr></table>",
+    );
+    assert_eq!(content(&table(&d, 0).rows[0]), ["a\nb  c", "d"]);
+    for odd in [
+        "<td>a</td>",
+        "<table><td colspan=99999 rowspan=99999>a<td>b<tr><td>c",
+        "<table><tr></tr></table>",
+        "</table>",
+    ] {
+        show(odd);
+    }
+}
+
+#[test]
+fn notes_in_notes() {
+    let dir = Folder::new(
+        "md_embed",
+        &[".obsidian/app.json", "n.md", "sub/Other note.md"],
+    );
+    let other = "---\ntitle: x\n---\n# Top\n\nFirst[^1]. ^one\n\n## Part *two*\n\nSee [[#Top]] and [[n]].\n\n\
+                 - item ^two\n- more\n\n### Below\n\nDeep.\n\n## Last\n\nEnd.\n\n[^1]: Told.\n";
+    let path = dir.0.join("sub/Other note.md");
+    std::fs::write(&path, other).unwrap();
+    let at = dir.0.join("n.md");
+    let read = |text: &str| {
+        std::fs::write(&at, text).unwrap();
+        parse(text, &at)
+    };
+    let show = |text: &str| drawn(&read(text), 60);
+
+    let d = read("Mine[^1].\n\n![[other note]]\n\n# After\n\n[^1]: My own.");
+    let lines = drawn(&d, 60);
+    assert_eq!(lines[2..6], ["▎ ▾ Other note", "▎ Top", "▎", "▎ First²."]);
+    assert!(lines.iter().all(|l| !l.contains("title")), "{lines:?}");
+    let notes: Vec<_> = d.notes.iter().map(|n| (n.number, &*n.text)).collect();
+    assert_eq!(notes, [(1, "My own."), (2, "Told.")]);
+    // Its headings are none of this note's, and its links are its own.
+    let headings = d
+        .elements
+        .iter()
+        .filter(|e| matches!(e, DocumentElement::Heading { .. }));
+    assert_eq!(headings.count(), 1);
+    let links: Vec<String> = d
+        .elements
+        .iter()
+        .filter_map(|e| match e {
+            DocumentElement::Paragraph { runs } => Some(runs),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|r| r.meta.link.clone())
+        .collect();
+    assert_eq!(
+        links,
+        [format!("{}#Top", path.display()), at.display().to_string()]
+    );
+    let title = &d.extra.titles[&1][0];
+    assert_eq!(title.meta.link, Some(path.display().to_string()));
+
+    // A part, a block, a list item, and a name of its own.
+    assert_eq!(
+        show("![[Other note#Below]]"),
+        ["▎ ▾ Other note › Below", "▎ Deep."]
+    );
+    assert_eq!(show("![[Other note#Part two]]").last().unwrap(), "▎ Deep.");
+    assert_eq!(
+        show("![[Other note#^one]]"),
+        ["▎ ▾ Other note › one", "▎ First¹."]
+    );
+    assert_eq!(
+        show("![[Other note#^two|A name]]"),
+        ["▎ ▾ A name", "▎ item"]
+    );
+    assert_eq!(
+        show("![](sub/Other%20note.md#last)"),
+        ["▎ ▾ Other note › last", "▎ End."]
+    );
+    assert_eq!(show("- x ![[Other note#Last]]").last().unwrap(), "  ▎ End.");
+    // What is not there is a link, and so is one in a table.
+    assert_eq!(show("![[Other note#Nowhere]]"), ["Other note › Nowhere"]);
+    assert_eq!(show("![[gone]]"), ["gone"]);
+    let d = read("| a |\n|---|\n| ![[Other note]] |");
+    assert!(matches!(d.elements[..], [DocumentElement::Table { .. }]));
+
+    // Notes that show each other, or themselves, end.
+    std::fs::write(&path, "Again ![[n]]").unwrap();
+    let round = show("![[Other note]] ![[#Part]]\n\n# Part\n\nx ![[#Part]]");
+    assert!(round.len() < 30, "{round:?}");
+    std::fs::write(&path, "![[Other note]] ![[n]]\n".repeat(300)).unwrap();
+    show(&"![[Other note]]\n\n".repeat(300));
 }
 
 #[test]

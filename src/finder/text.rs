@@ -48,6 +48,48 @@ pub struct Search {
     done: bool,
 }
 
+/// Where something is in the text of a file, as bytes from its start.
+pub type Places = Arc<dyn Fn(&Path, &str) -> Vec<usize> + Send + Sync>;
+
+/// What is looked for: paragraphs with all of the words, with one of the
+/// places, or with both.
+#[derive(Clone)]
+pub struct Sought {
+    pub words: Option<Words>,
+    pub places: Option<Places>,
+}
+
+impl Sought {
+    fn search(&self, path: &Path, text: &str) -> (Vec<Hit>, usize) {
+        let Some(places) = &self.places else {
+            let words = self.words.as_ref();
+            return words.map_or_else(Default::default, |words| words.search(text));
+        };
+        let (mut hits, mut total) = (Vec::new(), 0);
+        let mut from = 0;
+        for at in places(path, text) {
+            if at < from {
+                continue;
+            }
+            let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+            let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+            from = end;
+            let line = &text[start..end];
+            if self.words.as_ref().is_some_and(|w| !w.all_in(line)) {
+                continue;
+            }
+            if hits.len() < KEPT {
+                hits.push(Hit {
+                    text: snippet(line, at - start),
+                    nth: total,
+                });
+            }
+            total += 1;
+        }
+        (hits, total)
+    }
+}
+
 /// The words of a query. All must be in one paragraph.
 #[derive(Debug, Clone)]
 pub struct Words(Vec<Regex>);
@@ -102,7 +144,7 @@ impl Words {
             if others.iter().all(|w| w.is_match(line)) {
                 if hits.len() < KEPT {
                     hits.push(Hit {
-                        text: self.snippet(line),
+                        text: snippet(line, self.places(line).first().map_or(0, |p| p.0)),
                         nth: total,
                     });
                 }
@@ -115,34 +157,36 @@ impl Words {
         }
         (hits, total)
     }
+}
 
-    /// `line` from a little before the first word found in it.
-    fn snippet(&self, line: &str) -> String {
-        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        let first = self.places(&line).first().map_or(0, |p| p.0);
-        let before = line[..first].chars().count();
-        let skip = before.saturating_sub(BEFORE);
-        let cut = if skip == 0 {
-            0
-        } else {
-            // From the start of a word, when there is one before the match.
-            let at = line.char_indices().nth(skip).map_or(0, |(i, _)| i);
-            line[at..first].find(' ').map_or(at, |i| at + i + 1)
-        };
-        let lead = if cut > 0 { "…" } else { "" };
-        let rest: String = line[cut..].chars().take(SNIPPET).collect();
-        format!("{lead}{rest}")
-    }
+/// `line` on one line, from a little before the byte `at`.
+fn snippet(line: &str, at: usize) -> String {
+    let joined = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let before = joined(&line[..at]);
+    let spaced = !before.is_empty() && line[..at].ends_with(char::is_whitespace);
+    let first = before.len() + usize::from(spaced);
+    let line = joined(line);
+    let skip = line[..first].chars().count().saturating_sub(BEFORE);
+    let cut = if skip == 0 {
+        0
+    } else {
+        // From the start of a word, when there is one before the match.
+        let at = line.char_indices().nth(skip).map_or(0, |(i, _)| i);
+        line[at..first].find(' ').map_or(at, |i| at + i + 1)
+    };
+    let lead = if cut > 0 { "…" } else { "" };
+    let rest: String = line[cut..].chars().take(SNIPPET).collect();
+    format!("{lead}{rest}")
 }
 
 /// Reads the text of a file, one paragraph to a line.
 pub type Reader = fn(&Path) -> Option<Arc<str>>;
 
-/// Look for `words` in `files`, the first ones first, on every processor.
+/// Look for what is `sought` in `files`, the first ones first, on every processor.
 pub fn start(
     files: Arc<Vec<PathBuf>>,
     among: Option<Vec<usize>>,
-    words: Words,
+    sought: Sought,
     read: Reader,
 ) -> Search {
     let (send, receive) = channel();
@@ -152,7 +196,7 @@ pub fn start(
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     for _ in 0..threads {
         let (send, stop, next) = (send.clone(), stop.clone(), next.clone());
-        let (files, among, words) = (files.clone(), among.clone(), words.clone());
+        let (files, among, sought) = (files.clone(), among.clone(), sought.clone());
         std::thread::spawn(move || {
             while !stop.load(Ordering::Relaxed) {
                 let Some(&file) = among.get(next.fetch_add(1, Ordering::Relaxed)) else {
@@ -160,7 +204,7 @@ pub fn start(
                 };
                 // A damaged file must not end the search.
                 let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    read(&files[file]).map(|text| words.search(&text))
+                    read(&files[file]).map(|text| sought.search(&files[file], &text))
                 }));
                 let Ok(Some((hits, total))) = found else {
                     continue;
@@ -218,7 +262,7 @@ pub fn is_searchable(path: &Path) -> bool {
 /// A file that a cloud service keeps elsewhere until it is opened. Reading
 /// it here would fetch it.
 #[cfg(target_os = "macos")]
-fn is_elsewhere(path: &Path) -> bool {
+pub fn is_elsewhere(path: &Path) -> bool {
     use std::os::macos::fs::MetadataExt;
     const SF_DATALESS: u32 = 0x4000_0000;
     path.metadata()
@@ -226,7 +270,7 @@ fn is_elsewhere(path: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn is_elsewhere(_: &Path) -> bool {
+pub fn is_elsewhere(_: &Path) -> bool {
     false
 }
 
@@ -354,6 +398,21 @@ mod tests {
     }
 
     #[test]
+    fn places_may_need_words_too() {
+        let places: Places = Arc::new(|_, text| text.match_indices('#').map(|m| m.0).collect());
+        let sought = |words| Sought {
+            words: Words::new(words),
+            places: Some(places.clone()),
+        };
+        let text = "  one   #a and #b\ntwo\nthree #c";
+        let (hits, total) = sought("").search(Path::new(""), text);
+        assert_eq!(total, 2, "one for a paragraph");
+        assert_eq!(hits[0].text, "one #a and #b");
+        let (hits, _) = sought("THREE").search(Path::new(""), text);
+        assert_eq!((hits[0].text.as_str(), hits[0].nth), ("three #c", 0));
+    }
+
+    #[test]
     fn paragraphs_beyond_the_kept_ones_are_counted() {
         let (hits, total) = search("x", &"x\n".repeat(KEPT + 7));
         assert_eq!((hits.len(), total), (KEPT, KEPT + 7));
@@ -389,8 +448,11 @@ mod tests {
             dir.join("gone.md"),
             file("odd.md", b"caf\xe9 text"),
         ];
-        let words = Words::new("te").unwrap();
-        let mut search = start(Arc::new(files), None, words, shared_text_of);
+        let sought = Sought {
+            words: Words::new("te"),
+            places: None,
+        };
+        let mut search = start(Arc::new(files), None, sought, shared_text_of);
         let mut found = Vec::new();
         while !search.done() {
             found.extend(search.poll());
@@ -425,7 +487,10 @@ mod tests {
             let mut search = start(
                 files.clone(),
                 None,
-                Words::new(query).unwrap(),
+                Sought {
+                    words: Words::new(query),
+                    places: None,
+                },
                 shared_text_of,
             );
             let (mut n, mut total) = (0, 0);

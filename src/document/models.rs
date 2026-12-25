@@ -47,8 +47,9 @@ pub struct Document {
 pub struct Extra {
     /// What an element stands in, outermost first.
     pub frames: HashMap<usize, Vec<Frame>>,
-    /// The text of headings and of the first lines of folds, where it holds
-    /// more than words: links, citations, code.
+    /// The text of headings, of the first lines of folds, of a note's
+    /// properties and of the names of pictures, where it holds more than
+    /// words: links, citations, code.
     pub titles: HashMap<usize, Vec<FormattedRun>>,
     /// What a link can name, as an element and which of its blocks: `id` for
     /// `[[note#^id]]`, and `#slug` for a heading inside a quote or a list.

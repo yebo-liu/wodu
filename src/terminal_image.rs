@@ -121,6 +121,14 @@ impl TerminalImageRenderer {
 
     /// Render an image from a file path
     pub fn render_image_from_path(&self, image_path: &Path, description: &str) -> Result<()> {
+        if self.can_display_images() && crate::vector::is_drawing(image_path) {
+            let mut png = std::io::Cursor::new(Vec::new());
+            let drawing = crate::vector::read(image_path);
+            let made = drawing.map(|d| d.image.write_to(&mut png, image::ImageFormat::Png));
+            if let Some(Ok(())) = made {
+                return self.render_image_from_bytes(png.get_ref(), description);
+            }
+        }
         match self.support {
             TerminalImageSupport::None => {
                 println!("📷 Image: {description}");

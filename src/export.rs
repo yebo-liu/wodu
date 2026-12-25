@@ -3,6 +3,7 @@ use anyhow::Result;
 use crate::{
     ansi::{export_to_ansi_with_options, AnsiOptions},
     document::*,
+    layout::wrap::TAG,
     ColorDepth, ExportFormat,
 };
 
@@ -185,7 +186,10 @@ fn runs_to_markdown(runs: &[FormattedRun], notes: &[Note]) -> String {
                 text.push_str(&emphasize(&runs[i]));
                 i += 1;
             }
-            out.push_str(&markdown_link(&text, link));
+            match link.starts_with(TAG) {
+                true => out.push_str(&text),
+                false => out.push_str(&markdown_link(&text, link)),
+            }
         } else {
             out.push_str(&emphasize(run));
             i += 1;
