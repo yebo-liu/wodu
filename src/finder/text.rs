@@ -440,11 +440,10 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         };
-        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal.docx");
         let files = vec![
             file("a.md", b"# Title\n\nsome text"),
             file("broken.docx", b"not a zip"),
-            PathBuf::from(fixture),
+            PathBuf::from("tests/fixtures/minimal.docx"),
             dir.join("gone.md"),
             file("odd.md", b"caf\xe9 text"),
         ];

@@ -5,6 +5,8 @@ on:
     branches: [main, devel]
   pull_request:
     branches: [main, devel]
+  # By hand, with macOS too: before a release.
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,7 +19,9 @@ jobs:
       # One system's failure must not hide another's.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Not macOS on every push: GitHub is short of those machines, and a job
+        # that gets none in 15 minutes counts as a failure.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
 
     steps:
       - name: Checkout code

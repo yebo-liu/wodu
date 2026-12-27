@@ -5,7 +5,7 @@ wodu is a terminal reader for Word documents (.docx), Markdown and plain text, w
 ## Checks
 
 - While working, run the tests for what you changed: `cargo test NAME`, or `cargo test --test integration_test`.
-- Before pushing, run `./scripts/check.sh` once: formatting, clippy with warnings as errors, all tests, the release build. CI runs the same on Linux, macOS and Windows, plus `nix build`, so code for one system needs a `cfg`.
+- Before pushing, run `./scripts/check.sh` once: formatting, clippy with warnings as errors, all tests, the release build. CI runs the same on Linux and Windows, plus `nix build`, so code for one system needs a `cfg`, and a test must not expect `/` in a path. CI checks macOS only when started by hand (`gh workflow run CI`).
 - Check more than that when a bug is hard to reproduce or a change is risky, such as one to saved state or settings, which hold people's reading positions.
 - Tests don't show how the screen looks. After a change to the interface, take a picture and look at it. `--home` keeps your own settings and reading positions out of it:
 

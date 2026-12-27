@@ -570,7 +570,7 @@ fn notes_in_notes() {
     );
     let other = "---\ntitle: x\n---\n# Top\n\nFirst[^1]. ^one\n\n## Part *two*\n\nSee [[#Top]] and [[n]].\n\n\
                  - item ^two\n- more\n\n### Below\n\nDeep.\n\n## Last\n\nEnd.\n\n[^1]: Told.\n";
-    let path = dir.0.join("sub/Other note.md");
+    let path = dir.0.join("sub").join("Other note.md");
     std::fs::write(&path, other).unwrap();
     let at = dir.0.join("n.md");
     let read = |text: &str| {

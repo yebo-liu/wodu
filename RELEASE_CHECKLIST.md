@@ -5,6 +5,7 @@
 - [ ] `./scripts/check.sh` passes (fmt, clippy, tests, release build)
 - [ ] `CHANGELOG.md`: move `[Unreleased]` into a new `[X.Y.Z] - YYYY-MM-DD` section
 - [ ] Version bumped in `Cargo.toml` (and `Cargo.lock` with `cargo check`)
+- [ ] `gh workflow run CI` passes: only this run checks macOS
 - [ ] `cargo run --release -- tests/fixtures/comprehensive.docx` looks right
 
 ## Release

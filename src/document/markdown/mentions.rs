@@ -48,9 +48,14 @@ pub fn links_to(text: &str, from: &Path, to: &Path) -> Vec<usize> {
     found.retain(|(at, ..)| !within(&code, *at));
     // Notes in other folders may have the same name.
     let vault = Vault::of(from);
-    let to = fold(&to.to_string_lossy());
+    // Windows writes a path with either slash.
+    let slashes = |path: &str| match cfg!(windows) {
+        true => path.replace('/', "\\"),
+        false => path.to_string(),
+    };
+    let to = fold(&slashes(&to.to_string_lossy()));
     let leads = |link: String| {
-        let link = fold(&link);
+        let link = fold(&slashes(&link));
         link.strip_prefix(&to)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
     };
