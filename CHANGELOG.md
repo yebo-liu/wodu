@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
 - **Headings fold in the outline**: `h` folds one and `l` opens it, `M` folds all and `R` opens all, as in Zotero Vim Plus; `zc` `zo` `za` `zM` `zR` work there too. A folded heading says how many it hides.
 
+- **The help page is searched by typing**: after `?`, type what you want to do (`fold`, `mark`) or a key (`zM`), and it lists the keys and commands that do it, those of the outline, the lists and the cursor too. `↑` `↓` choose, `Enter` does it, `Esc` clears and then closes.
 - **What links here**: `gr` in a Markdown note lists the notes that link to it. Words typed narrow the list, and `Enter` opens the note at the link.
 - **Tags lead to your notes**: `Enter` (or `f` and its letter) on a `#tag`, in the text or in the properties, lists every note that has it.
 - **Embedded notes are shown**: `![[note]]`, `![[note#heading]]` and `![[note#^block]]` show that text where it is named, and fold.

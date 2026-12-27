@@ -14,7 +14,13 @@ pub enum Does {
     Keys(Vec<KeyEvent>),
     /// It is a line for `:`. One that ends in a space or `=` is not finished.
     Line(&'static str),
+    /// Nothing from here: it is a key of another mode or list, and works in
+    /// the place named.
+    Elsewhere(&'static str),
 }
+
+/// How the names of commands that wait for a mark's letter end.
+pub const THEN_A_LETTER: &str = "(then its letter)";
 
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -47,6 +53,11 @@ const SINGLES: &[(&str, &str, &str)] = &[
     ("Ctrl-i", "Forward again after going back", "jump newer"),
     ("m", "Set a mark (then its letter)", "bookmark"),
     ("`", "Go to a mark (then its letter)", "bookmark jump"),
+    (
+        "'",
+        "Go to the line of a mark (then its letter)",
+        "bookmark jump",
+    ),
     ("c", "Cursor, to move by letters and words", "caret mode"),
     (
         "v",
@@ -71,7 +82,7 @@ const SINGLES: &[(&str, &str, &str)] = &[
     ("{", "Previous paragraph", ""),
     ("K", "Next tab", ""),
     ("J", "Previous tab", ""),
-    ("?", "Help: all keys on one page", "shortcuts"),
+    ("?", "Help: all keys, and a search in them", "shortcuts"),
     ("q", "Close this tab; quit on the last", "exit"),
 ];
 
@@ -111,6 +122,135 @@ const LINES: &[(&str, &str, &str)] = &[
     ),
     ("set all", "All settings and their values", "options"),
 ];
+
+/// Keys of the other places: which place, how it is named before what they
+/// do, and the keys.
+type Place = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+const PLACES: &[Place] = &[
+    (
+        "with a cursor: press c first",
+        "Cursor: ",
+        &[
+            ("h j k l", "move by letters and lines"),
+            ("w b e", "move by words"),
+            ("0 ^ $", "start and end of the line"),
+            ("( )", "previous, next sentence"),
+            ("{ }", "previous, next paragraph"),
+            ("H M L", "top, middle, bottom of the screen"),
+            ("f t", "to a character on the line (then type it)"),
+            ("yiw yap", "copy a word, a paragraph (y, then a motion)"),
+            ("K", "details of what is under it"),
+            ("Esc", "hide it"),
+        ],
+    ),
+    (
+        "with text selected: press v first, or drag with the mouse",
+        "Selection: ",
+        &[
+            ("y", "copy it"),
+            ("yy", "copy the whole paragraph"),
+            ("#", "search for it"),
+            ("giw", "a word"),
+            ("gi( gi[ gi{ gi\"", "the text inside brackets or quotes"),
+        ],
+    ),
+    (
+        "in the outline: press o first",
+        "Outline: ",
+        &[
+            ("j k", "choose a heading"),
+            ("l", "show the heading in the text, and open its fold"),
+            ("Enter", "go to the heading"),
+            ("h", "fold a heading"),
+            ("M", "fold all headings"),
+            ("R", "open all headings"),
+            ("Esc", "back to the text"),
+            ("o · q", "close it"),
+        ],
+    ),
+    (
+        "in the review sidebar: press R, then Ctrl-l",
+        "Review sidebar: ",
+        &[
+            ("j k", "choose a comment, change, citation or note"),
+            ("Enter", "go to it in the text"),
+            ("h l", "previous, next tab of it"),
+            ("K", "details"),
+            ("Esc", "back to the text"),
+            ("q", "close it"),
+        ],
+    ),
+    (
+        "in the lists, such as Space f f",
+        "Lists: ",
+        &[
+            ("Ctrl-j Ctrl-k", "move while typing (or ↓ ↑)"),
+            ("Ctrl-d Ctrl-u", "half a page"),
+            ("Ctrl-w", "delete a word"),
+            ("Esc", "stop typing: a letter picks a row, / types again"),
+            ("Ctrl-f", "turn from names to what is inside, and back"),
+            ("Ctrl-t", "turn from documents to conversations, and back"),
+            ("Ctrl-x", "close a tab, in the list of tabs"),
+            ("'word", "find the exact word"),
+            ("!word", "find files without the word"),
+            ("^word word$", "find it at the start, at the end"),
+        ],
+    ),
+    (
+        "with a highlight selected: ]a selects the next one",
+        "Highlight: ",
+        &[
+            ("Enter", "open its note"),
+            ("yy", "copy its note"),
+            ("dd", "remove it"),
+        ],
+    ),
+    (
+        "in a shell",
+        "Shell: ",
+        &[
+            ("wodu", "find a file and open it"),
+            ("wodu --last", "the tabs of last time"),
+            ("wodu claude", "the last conversation with Claude Code"),
+        ],
+    ),
+];
+
+/// The keys that do nothing in `mode` but work elsewhere, to be found by the
+/// search of the `?` page.
+pub fn elsewhere(mode: KeyMode) -> Vec<Entry> {
+    let here = all(mode);
+    let mut out: Vec<Entry> = Vec::new();
+    for (other, place) in [
+        (KeyMode::Normal, "while reading: Esc first"),
+        (KeyMode::Cursor, PLACES[0].0),
+        (KeyMode::Visual, PLACES[1].0),
+    ] {
+        for entry in all(other) {
+            // The same key may say more in one mode than in another.
+            let known = |e: &Entry| {
+                e.what == entry.what || (e.keys == entry.keys && e.what.starts_with(&entry.what))
+            };
+            if other != mode && !here.iter().any(known) && !out.iter().any(known) {
+                let does = Does::Elsewhere(place);
+                out.push(Entry { does, ..entry });
+            }
+        }
+    }
+    for (place, name, keys) in PLACES {
+        out.extend(keys.iter().map(|(keys, what)| Entry {
+            what: format!("{name}{what}"),
+            keys: keys.to_string(),
+            also: place.to_string(),
+            does: Does::Elsewhere(place),
+        }));
+    }
+    out
+}
 
 /// How the commands of a leader menu are named, and more words for them.
 fn group(letter: char) -> (&'static str, &'static str) {

@@ -16,7 +16,7 @@ use crate::document::Document;
 use crate::layout::test_util::{doc, heading, para};
 use crate::Cli;
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal.docx");
+const FIXTURE: &str = "tests/fixtures/minimal.docx";
 
 /// A folder removed with this value.
 pub struct Folder(pub PathBuf);
@@ -868,8 +868,8 @@ fn a_reload_waits_and_keeps_jumps_and_highlights() {
     s.keys("?");
     dir.note("b.md", &format!("first\n\n{body}"));
     s.look_twice();
-    assert!(s.app.show_help && !s.text().contains("Reloaded"));
-    s.keys("x");
+    assert!(s.app.help.is_some() && !s.text().contains("Reloaded"));
+    s.keys("?");
     s.look_twice();
     assert!(s.app.message.as_deref().unwrap().starts_with("Reloaded"));
     assert!(s.app.tab.reader.highlight && queries(&s) > 1);
@@ -997,9 +997,38 @@ fn l_shows_a_heading_and_stays_in_the_outline() {
 fn h_in_the_outline_is_not_help() {
     let mut s = Screen::with(vec![sections()]);
     s.keys("ojh");
-    assert!(!s.app.show_help && s.app.outline_focused());
+    assert!(s.app.help.is_none() && s.app.outline_focused());
     s.keys("?");
-    assert!(s.app.show_help);
+    assert!(s.app.help.is_some());
+}
+
+#[test]
+fn help_is_searched_by_typing() {
+    let mut s = Screen::with(vec![sections()]);
+    s.keys("?");
+    assert!(s.text().contains("type to search"), "{}", s.text());
+    s.keys("mark");
+    let text = s.text();
+    assert!(text.contains("Set a mark"), "{text}");
+    assert!(!text.contains("scroll   h l page"), "{text}");
+    // Esc clears what was typed, and closes the page after that.
+    s.keys("\x1b");
+    assert!(s.app.help.is_some());
+    s.keys("\x1b");
+    assert!(s.app.help.is_none());
+    // Enter does what is chosen.
+    s.keys("?outline\r");
+    assert!(s.app.help.is_none() && s.app.outline_focused());
+    s.keys("o");
+    // A key of another place says where it works.
+    s.keys("?fold all head\r");
+    assert!(s.app.help.is_some());
+    assert!(s.text().contains("works in the outline"), "{}", s.text());
+    s.keys("?");
+    assert!(s.app.help.is_none());
+    // A command that wants more is put on the command line.
+    s.keys("?open a file by its path\r");
+    assert!(s.app.help.is_none() && s.text().contains(":edit "));
 }
 
 /// The words highlighted and their notes, in the order they were made.

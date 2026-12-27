@@ -10,6 +10,7 @@ mod figures;
 mod finder;
 mod follow;
 mod grep;
+mod help;
 mod highlighting;
 mod listbox;
 mod noninteractive;
@@ -156,9 +157,8 @@ pub struct App {
     keymap: Keymap,
     custom: HashMap<KeyBinding, Action>,
     vim: bool,
-    show_help: bool,
-    /// Lines the help list is scrolled by, on short screens.
-    help_scroll: u16,
+    /// The `?` page, when it is open.
+    help: Option<help::Help>,
     clipboard: Option<Clipboard>,
     message: Option<String>,
     /// `message` is an error (drawn in red).
@@ -245,8 +245,7 @@ impl App {
             keymap: config.build_keymap(),
             custom: config.custom_bindings(),
             vim,
-            show_help: false,
-            help_scroll: 0,
+            help: None,
             clipboard: Clipboard::new().ok(),
             message: None,
             message_is_error: false,
@@ -504,23 +503,8 @@ impl App {
             }
             return false;
         }
-        if self.show_help {
-            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-            match key.code {
-                KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
-                KeyCode::Char('k') | KeyCode::Up => {
-                    self.help_scroll = self.help_scroll.saturating_sub(1)
-                }
-                KeyCode::Char('d') if ctrl => self.help_scroll += 10,
-                KeyCode::Char('u') if ctrl => {
-                    self.help_scroll = self.help_scroll.saturating_sub(10)
-                }
-                _ => {
-                    self.show_help = false;
-                    self.help_scroll = 0;
-                }
-            }
-            return false;
+        if self.help.is_some() {
+            return self.help_key(key);
         }
         if self.panel.take().is_some() {
             return false;
@@ -701,7 +685,7 @@ impl App {
             }
             Outcome::Message(m) => self.message = Some(m),
             Outcome::OpenOutline => self.toggle_outline(),
-            Outcome::ToggleHelp => self.show_help = !self.show_help,
+            Outcome::ToggleHelp => self.open_help(),
             Outcome::CopyDocument => {
                 use crate::document::view::{view, with_notes, ViewMode};
                 let final_text = with_notes(view(&self.tab.source, ViewMode::Final));
@@ -744,6 +728,9 @@ impl App {
             self.last_y = None;
         }
         self.tab.anim = None;
+        if self.help.is_some() {
+            return self.help_wheel(mouse.kind);
+        }
         let choosing = self.picker.is_some()
             || self.finder.is_some()
             || self.grep.is_some()

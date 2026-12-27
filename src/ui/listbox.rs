@@ -276,7 +276,7 @@ fn row_for_label(first: usize, rows: usize, c: char) -> Option<usize> {
 }
 
 /// `Ctrl-w`: drop the last word and the space after it.
-fn delete_word(s: &mut String) {
+pub(super) fn delete_word(s: &mut String) {
     let kept = s.trim_end().len();
     let start = s[..kept]
         .char_indices()

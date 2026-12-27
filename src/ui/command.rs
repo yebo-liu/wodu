@@ -96,7 +96,7 @@ impl App {
         c.completion = None;
         match c.edit.key(key, &self.cmd_history) {
             Edit::Accept => {
-                if let Choice::Run(what, does) = c.palette.choice() {
+                if let Some(Choice::Run(what, does)) = c.palette.choice() {
                     return self.run_chosen(what, does);
                 }
                 let line = c.edit.text.trim().to_string();

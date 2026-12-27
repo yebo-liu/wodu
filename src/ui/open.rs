@@ -176,7 +176,7 @@ impl App {
         self.tab.popup.is_some()
             || self.note.is_some()
             || self.panel.is_some()
-            || self.show_help
+            || self.help.is_some()
             || matches!(self.tab.reader.mode, Mode::Visual { .. })
     }
 

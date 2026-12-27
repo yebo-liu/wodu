@@ -71,7 +71,7 @@ wodu --last                     # the tabs open last time
 | `Ctrl-o` | Go back to where you were, across documents too |
 | `Space f f` | Find another file |
 | `Space` | See the menu: wait a moment and it lists every key |
-| `?` | See all the keys on one page |
+| `?` | See all the keys on one page; type what you want to do (`fold`, `mark`) or a key (`zM`) to find it |
 | `q` | Close. Next time the document opens where you left it |
 
 **Answers from AI agents.** They write Markdown, often more of it than is pleasant to read as it scrolls by. `wodu claude` opens your conversation with Claude Code as a document, with an outline, folds, search and tables that fit the window:
@@ -231,7 +231,7 @@ wodu reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/z
 
 <div align="center">
   <img src="assets/help.png" alt="The page of every key, opened with ?" width="720">
-  <br><em><code>?</code>: every key on one page</em>
+  <br><em><code>?</code>: every key on one page, and typing searches them</em>
 </div>
 
 <details>
@@ -297,7 +297,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 
 | Keys | Action |
 |------|--------|
-| `Space /` | All keys |
+| `Space /`, `?` | All keys. Type to search them, by what they do or by the key: `↑` `↓` choose, `Enter` does it, `Esc` clears and then closes |
 | `Space e` | Outline: `j` `k` choose a heading, `l` shows it and stays in the outline, `Enter` goes there, `h` folds it (`l` opens it), `M` folds all and `R` opens all (or `zc` `zo` `za` `zM` `zR` as in the text), `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
 | `Space f` + key | Files: `f` in the library, `b` in this folder, `s` `S` search inside them, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |

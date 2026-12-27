@@ -264,7 +264,7 @@ impl App {
             KeyCode::Char('M') if self.vim => self.outline_fold_all(),
             KeyCode::Char('R') if self.vim => self.tab.outline_folds.clear(),
             KeyCode::Char('z') if self.vim && !ctrl => o.z = true,
-            KeyCode::Char('?') if self.vim => self.show_help = true,
+            KeyCode::Char('?') if self.vim => self.open_help(),
             KeyCode::Char('q') => self.tab.outline_bar = None,
             KeyCode::Char(' ' | ':' | '/') if self.vim && !ctrl => {
                 o.focused = false;
@@ -282,7 +282,7 @@ impl App {
                 Some(Action::GotoEnd) => self.outline_move(isize::MAX),
                 Some(Action::ToggleOutline | Action::Quit) => self.tab.outline_bar = None,
                 Some(Action::Escape) => self.leave_outline(),
-                Some(Action::ToggleHelp) => self.show_help = true,
+                Some(Action::ToggleHelp) => self.open_help(),
                 _ => {}
             },
         }

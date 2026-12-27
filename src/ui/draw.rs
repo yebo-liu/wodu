@@ -5,15 +5,12 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{
-        Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
-    },
+    widgets::{Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
 
 use super::App;
-use crate::keymap::{Action, Keymap};
 use crate::layout::Pos;
 use crate::reader::Mode;
 use crate::theme;
@@ -87,9 +84,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         app.draw_palette(f, rows[0]);
     }
 
-    if app.show_help {
-        draw_help(f, app);
-    }
+    app.draw_help(f);
 }
 
 /// The outline on the left, the text, the review sidebar on the right.
@@ -289,7 +284,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         || app.note.is_some()
         || app.outline_focused();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
-    if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
+    if app.tab.anim.is_none() && app.help.is_none() && !typing && !hidden && c.line >= top {
         let row = c.line - top;
         if row < text.height as usize && c.col < text.width {
             f.set_cursor_position((text.x + c.col, text.y + row as u16));
@@ -416,258 +411,6 @@ fn draw_message(f: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
-/// The `?` page: what every key does, by what one wants to do.
-const VIM_HELP: &[(&str, &str)] = &[
-    (
-        "Read",
-        "j k scroll   h l page   Ctrl-d Ctrl-u half   gg G   { } paragraph",
-    ),
-    (
-        "",
-        "]s [s heading   ]f [f figure   ]t [t table   ]a [a comment, highlight",
-    ),
-    (
-        "",
-        "]r [r citation   ]n [n note   ]c [c change   ]e [e equation   ]u [u link",
-    ),
-    (
-        "Selected",
-        "Enter open, or follow a link (Ctrl-o comes back)   y copy   Esc clear",
-    ),
-    (
-        "",
-        "gd reference entry   gr where cited   gz in Zotero   gx link or DOI",
-    ),
-    (
-        "",
-        "gr elsewhere in a Markdown note: the notes that link to it",
-    ),
-    (
-        "",
-        "f a letter on every link, citation, comment, figure: press one",
-    ),
-    (
-        "Search",
-        "/ search   n N next/previous   * # word   Esc clears",
-    ),
-    (
-        "Marks",
-        "ma set   `a go   dma delete   dM all   Ctrl-o Ctrl-i back/forward",
-    ),
-    (
-        "Cursor",
-        "c cursor: h j k l w b e 0 $ f t, v select, y copy, K details, Esc back",
-    ),
-    (
-        "",
-        "C V jump by label to cursor / selection   giw gi( gi\" in a selection",
-    ),
-    (
-        "Highlight",
-        "select, then zy yellow  zr red  zg green  zb blue  zp zm zo zs   za + note",
-    ),
-    (
-        "",
-        "]a selects one: Enter note, zy zr… colour, dd remove   :highlights copies",
-    ),
-    (
-        "Fold",
-        "zc zo za close/open/toggle   zM zR all   zm zr one level   zt zz zb",
-    ),
-    (
-        "",
-        "Enter opens the properties or a callout closed at the top",
-    ),
-    (
-        "Files",
-        "Space f f or Space Space find a file   Space f b in this folder   :e path",
-    ),
-    (
-        "",
-        "Space f s search inside the files   Space f S in this folder only",
-    ),
-    (
-        "",
-        "Space f i a conversation with Claude Code   (wodu claude: the last one)",
-    ),
-    (
-        "",
-        "In these lists: Ctrl-f by name or inside   Ctrl-t documents or conversations",
-    ),
-    (
-        "",
-        "finding: letters in order   'word exact   !word without   ^start  end$",
-    ),
-    (
-        "Tabs",
-        "Space , list: type, Enter go, Ctrl-x close   Space b b last tab   J K step",
-    ),
-    (
-        "",
-        "Space b j by letter   (wodu --last: the tabs of last time)",
-    ),
-    (
-        "",
-        "q or Space b d close   Space b u undo that   Space b o others   :qa all",
-    ),
-    (
-        "Outline",
-        "o opens it: j k choose, l show, Enter go, Esc to the text, o close",
-    ),
-    (
-        "",
-        "h folds the heading, l opens it   M folds all, R opens all",
-    ),
-    (
-        "Review",
-        "]v [v next change, comment or note   Space f v the list of them all",
-    ),
-    (
-        "",
-        "R opens it on the right   Space r r markup/final/original",
-    ),
-    (
-        "",
-        "Ctrl-h left, Ctrl-l right, Ctrl-w w other side, Ctrl-w c close",
-    ),
-    ("Command", ": lists every command: type what it does, Enter"),
-    (
-        "",
-        ":42  :set nu  :set tw=80  :w notes.md  :marks  :noh  :q",
-    ),
-    (
-        "Space",
-        "/ keys   e outline   m marks   o open in its app   p settings   q close",
-    ),
-    (
-        "",
-        "f h headings   f g captions   f c citations   f a comments   f n notes",
-    ),
-    (
-        "",
-        "f l links   f e equations   f j jumps   f / grep   f w word   f r again",
-    ),
-    (
-        "",
-        "y y citekey   y r references   y d whole document   r t light/dark",
-    ),
-    (
-        "",
-        "r reading   z Zotero & citations   u toggles   w windows: wait for the list",
-    ),
-    (
-        "Lists",
-        "type to filter   Ctrl-j/k move   Enter go   Esc: a letter picks, / type",
-    ),
-    (
-        "Other",
-        "? this page   mouse: click, drag, wheel   5j 3l 2]a: counts work",
-    ),
-];
-
-fn draw_help(f: &mut Frame, app: &mut App) {
-    let lines: Vec<Line> = if app.vim {
-        VIM_HELP
-            .iter()
-            .map(|(group, keys)| {
-                Line::from(vec![
-                    Span::styled(
-                        format!("{group:<10}"),
-                        Style::default().add_modifier(Modifier::BOLD),
-                    ),
-                    Span::raw(*keys),
-                ])
-            })
-            .collect()
-    } else {
-        preset_help(&app.keymap)
-            .into_iter()
-            .map(Line::from)
-            .collect()
-    };
-    let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16 + 4;
-    let height = lines.len() as u16 + 2;
-    let screen = f.area();
-    let area = Rect {
-        x: screen.x + screen.width.saturating_sub(width) / 2,
-        y: screen.y + screen.height.saturating_sub(height) / 2,
-        width: width.min(screen.width),
-        height: height.min(screen.height),
-    };
-    clear(f, area);
-    // Scroll when the screen is too short for the whole list.
-    let overflow = height.saturating_sub(area.height);
-    app.help_scroll = app.help_scroll.min(overflow);
-    let title = if overflow > 0 {
-        " Keys (j/k scroll, any other key closes) "
-    } else {
-        " Keys (any key closes) "
-    };
-    let help = Paragraph::new(lines)
-        .scroll((app.help_scroll, 0))
-        .block(
-            Block::default()
-                .title(title)
-                .borders(Borders::ALL)
-                .border_style(theme::accent()),
-        )
-        .wrap(Wrap { trim: false });
-    f.render_widget(help, area);
-}
-
-/// Help for the single-key presets, from the active keymap.
-fn preset_help(keymap: &Keymap) -> Vec<String> {
-    let groups: &[(&str, &[(Action, &str)])] = &[
-        (
-            "Navigation",
-            &[
-                (Action::ScrollUp, "Scroll up"),
-                (Action::ScrollDown, "Scroll down"),
-                (Action::PageUp, "Page up"),
-                (Action::PageDown, "Page down"),
-                (Action::HalfPageUp, "Half page up"),
-                (Action::HalfPageDown, "Half page down"),
-                (Action::GotoStart, "Go to start"),
-                (Action::GotoEnd, "Go to end"),
-            ],
-        ),
-        (
-            "Search",
-            &[
-                (Action::EnterSearch, "Search"),
-                (Action::SearchNext, "Next match"),
-                (Action::SearchPrevious, "Previous match"),
-                (Action::ToggleSearchState, "Hide or show highlights"),
-            ],
-        ),
-        (
-            "Other",
-            &[
-                (Action::ToggleOutline, "Outline"),
-                (Action::FindFile, "Find a file"),
-                (Action::FindInFolder, "Find a file in this folder"),
-                (Action::NextTab, "Next tab"),
-                (Action::PreviousTab, "Previous tab"),
-                (Action::Copy, "Copy the document"),
-                (Action::ToggleHelp, "Help"),
-                (Action::Quit, "Close the tab, or quit"),
-            ],
-        ),
-    ];
-    let mut out = Vec::new();
-    for (title, actions) in groups {
-        out.push(format!("{title}:"));
-        for (action, desc) in *actions {
-            let keys = keymap.keys_for_action(*action);
-            if !keys.is_empty() {
-                out.push(format!("  {:<16} {desc}", keys.join(", ")));
-            }
-        }
-        out.push(String::new());
-    }
-    out
-}
-
 /// The longest prefix of `s` at most `width` columns wide.
 fn truncate(s: &str, width: usize) -> String {
     let mut out = String::new();
@@ -722,37 +465,5 @@ mod tests {
         assert_eq!(gutter_width(999), 4);
         assert_eq!(gutter_width(1000), 5);
         assert_eq!(gutter_width(12345), 6);
-    }
-
-    #[test]
-    fn the_help_page_lists_the_space_menu() {
-        use crate::vim::{hints::hints, KeyMode, PendingKind};
-        let page: Vec<&str> = VIM_HELP
-            .iter()
-            .skip_while(|(group, _)| *group != "Space")
-            .flat_map(|(_, keys)| keys.split("   "))
-            .collect();
-        let all: Vec<&str> = VIM_HELP.iter().map(|(_, keys)| *keys).collect();
-        let all = all.join("   ");
-        for group in [None, Some('f'), Some('b'), Some('y')] {
-            for hint in hints(PendingKind::Leader { group }, KeyMode::Normal) {
-                let keys = match group {
-                    Some(g) => format!("{g} {}", hint.keys),
-                    None => hint.keys.to_string(),
-                };
-                let listed = page.iter().any(|k| k.starts_with(&format!("{keys} ")));
-                let elsewhere = all.contains(&format!("Space {keys} "));
-                let opens_a_group = group.is_none() && hint.desc.starts_with('+');
-                let in_group = opens_a_group && all.contains(&format!("   {keys} "));
-                assert!(listed || elsewhere || in_group, "{keys}: {}", hint.desc);
-            }
-        }
-    }
-
-    #[test]
-    fn the_help_page_fits_eighty_columns() {
-        for (_, keys) in VIM_HELP {
-            assert!(keys.width() + 10 + 2 <= 88, "{} {keys}", keys.width());
-        }
     }
 }
