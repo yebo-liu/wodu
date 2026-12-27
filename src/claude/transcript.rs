@@ -259,15 +259,20 @@ impl Transcript {
 
     fn take_user(&mut self, line: &Value, at: Option<Id>, when: Option<Timestamp>) {
         let content = &line["message"]["content"];
-        if !is_human(line) || text_of(content).starts_with("<task-notification>") {
-            // Claude goes on by itself: what it wrote before stays.
+        let typed = is_human(line) && !text_of(content).starts_with("<task-notification>");
+        let added = line["isMeta"] == true;
+        if !typed || (added && line["promptSource"] == "system") {
             self.command = None;
+        }
+        if !typed || added {
+            // Claude goes on by itself, as when a scheduled task runs: what it
+            // wrote before stays.
             if let Some(turn) = self.turns.last_mut() {
                 if turn.replies.last().is_some_and(|r| !r.text.is_empty()) {
                     turn.replies.push(Reply::default());
                 }
             }
-        } else if line["isMeta"] != true && line["isCompactSummary"] != true {
+        } else if line["isCompactSummary"] != true {
             self.take_prompt(content, at, when);
         }
     }
@@ -754,6 +759,27 @@ mod tests {
             text.ends_with("\nBuilding.\n\n*19 Dec 05:12*\n\nIt is out.\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_scheduled_task_leaves_the_answer_before_it() {
+        let mut task = user("Look whether the ferry runs.");
+        task["isMeta"] = json!(true);
+        task["promptSource"] = json!("system");
+        let text = markdown(
+            "scheduled",
+            &[
+                user("List the boats"),
+                works(),
+                says("| Boat | Berth |\n|---|---|\n| Heron | 4 |"),
+                task,
+                works(),
+                says("The ferry runs."),
+            ],
+        );
+        assert!(text.contains("| Heron | 4 |"), "{text}");
+        assert!(text.ends_with("\nThe ferry runs.\n"), "{text}");
+        assert!(!text.contains("Look whether"), "{text}");
     }
 
     #[test]

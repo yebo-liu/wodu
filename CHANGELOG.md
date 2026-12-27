@@ -12,7 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Your own highlights and notes**, in Word, Markdown and text files and in conversations. Select text (`v`, `V` or the mouse) and press `zy` for yellow, `zr` `zg` `zb` `zp` `zm` `zo` `zs` for the other colours, or `za` to write a note as well: the keys of Zotero Vim Plus. `]a` selects the next one, `Enter` opens its note, `dd` removes it. They are in the review sidebar and the lists, and `:highlights` copies all as Markdown or saves them in a file. The document is never changed: wodu keeps them in its settings folder and finds their words again when the document is edited or moved.
 - **Search in all conversations with Claude Code**, and reach them from the finder that `wodu` opens: `Ctrl-t` in a list turns from documents to conversations and back, `Ctrl-f` from names to what is inside, and what you typed stays. Of a conversation, what a document shows is searched: your messages and the answers.
 - **Headings fold in the outline**: `h` folds one and `l` opens it, `M` folds all and `R` opens all, as in Zotero Vim Plus; `zc` `zo` `za` `zM` `zR` work there too. A folded heading says how many it hides.
-
 - **The help page is searched by typing**: after `?`, type what you want to do (`fold`, `mark`) or a key (`zM`), and it lists the keys and commands that do it, those of the outline, the lists and the cursor too. `↑` `↓` choose, `Enter` does it, `Esc` clears and then closes.
 - **What links here**: `gr` in a Markdown note lists the notes that link to it. Words typed narrow the list, and `Enter` opens the note at the link.
 - **Tags lead to your notes**: `Enter` (or `f` and its letter) on a `#tag`, in the text or in the properties, lists every note that has it.
@@ -32,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Answers in conversations with Claude Code no longer go missing**: when a scheduled task, a loop or a hook made Claude go on by itself, what it did then took the place of the answer before it. Both are shown now, each with its time.
 - `]u` into a closed callout selects the link inside it, not the callout's title.
 - **Word's own lists are lists**: bullets by depth instead of `*`, long items indented under their text, and no blank line between short items. They are lists in the exports too.
 
