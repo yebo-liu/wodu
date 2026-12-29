@@ -1820,10 +1820,11 @@ fn highlights_go_into_a_word_copy_as_comments() {
     s.keys("cggvezaWhy so?\x1b\x1b");
     s.keys(&format!(":w {}\r", copy.display()));
     assert!(
-        said(&s).contains("written with 1 comment by ") && !said(&s).contains("top"),
+        said(&s).starts_with("1 comment by ") && said(&s).ends_with("reviewed.docx"),
         "{}",
         said(&s)
     );
+    assert!(!said(&s).contains("top"), "{}", said(&s));
     let read = crate::document::load_document(&copy, Default::default()).unwrap();
     let was = crate::document::load_document(&draft, Default::default()).unwrap();
     assert_eq!(read.comments.len(), was.comments.len() + 1);
@@ -1844,7 +1845,14 @@ fn highlights_go_into_a_word_copy_as_comments() {
     assert_eq!(texts, [&["1 Text Formatting"]]);
     s.keys(&format!(":w! {}\r", copy.display()));
     assert!(
-        said(&s).contains("written with 1 comment by ") && !said(&s).contains("top"),
+        said(&s).starts_with("1 comment by ") && !said(&s).contains("top"),
+        "{}",
+        said(&s)
+    );
+    // A name alone is a file beside the document.
+    s.keys(":w beside-the-draft.docx\r");
+    assert!(
+        folder.0.join("beside-the-draft.docx").exists(),
         "{}",
         said(&s)
     );

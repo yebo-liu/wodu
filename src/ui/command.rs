@@ -616,15 +616,20 @@ impl App {
 
     /// `:w file`: export the document in the format its extension names.
     fn write(&mut self, path: &str, force: bool) {
-        let path = expand_home(path);
-        if path.exists() && !force {
-            return self.error("E13: File exists (add ! to override)".into());
-        }
+        let mut path = expand_home(path);
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
+        // A copy for Word is kept with the document, unless told where.
+        let folder = self.tab.path().parent();
+        if let Some(folder) = folder.filter(|_| ext == "docx" && path.is_relative()) {
+            path = folder.join(&path);
+        }
+        if path.exists() && !force {
+            return self.error("E13: File exists (add ! to override)".into());
+        }
         if ext == "docx" {
             return self.write_reviewed(&path);
         }

@@ -398,13 +398,12 @@ impl App {
         };
         let loose = match written.loose {
             0 => String::new(),
-            1 => "; 1 is at the top: its text was not found".to_string(),
-            n => format!("; {n} are at the top: their text was not found"),
+            1 => " (1 at the top: its text was not found)".to_string(),
+            n => format!(" ({n} at the top: their text was not found)"),
         };
-        let name = path.display();
-        self.message = Some(format!(
-            "\"{name}\" written with {comments} by {author}{loose}"
-        ));
+        // The file last: of a long line, its end is what is cut.
+        let file = path.display();
+        self.message = Some(format!("{comments} by {author}{loose} written to {file}"));
     }
 
     /// The highlights and notes as a reply, each passage quoted, and how

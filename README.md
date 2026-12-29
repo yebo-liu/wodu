@@ -182,7 +182,7 @@ Select text with `v`, `V` or the mouse, then press `zy` to highlight it, or `za`
 
 A highlight with a note is underlined. They are kept in `highlights.json`, beside wodu's settings, on this computer only. When the document is edited, wodu finds each one again by its words and the text around them; one whose text is gone is not shown, but stays in `:highlights`.
 
-The copy for Word is the document as it is, with your comments added to those it has: before it is written, wodu checks that no character of the text differs, and it never writes over the document itself. A highlight without a note is a comment that says "Highlighted". One in a text box or an equation, where Word takes no comment, stands at the top of the document with its words quoted, and one that runs into an equation is marked as far as its words go. The name on the comments is yours on this computer, or `author` under `[comments]` in the settings.
+The copy for Word is the document as it is, with your comments added to those it has: before it is written, wodu checks that no character of the text differs, and it never writes over the document itself. A name without a folder is a file beside the document. A highlight without a note is a comment that says "Highlighted". One in a text box or an equation, where Word takes no comment, stands at the top of the document with its words quoted, and one that runs into an equation is marked as far as its words go. The name on the comments is yours on this computer, or `author` under `[comments]` in the settings.
 
 ## Find and switch
 
