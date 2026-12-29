@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::layout::{DocLayout, TextPos};
 
 /// Characters kept from each side of a highlight.
-const AROUND: usize = 32;
+pub(crate) const AROUND: usize = 32;
 /// Words this short stand in many places: the text around them must agree.
-const SHORT: usize = 12;
+pub(crate) const SHORT: usize = 12;
 /// The least text on each side that places a highlight whose own words
 /// changed.
 const ENOUGH: usize = 8;
@@ -144,6 +144,28 @@ impl Highlight {
             after: tail[..tail.len().min(AROUND)].iter().collect(),
             at: first,
         })
+    }
+
+    /// This highlight, just read from `l`, without the numbers the reader
+    /// puts before headings: a document mostly does not hold them.
+    pub fn without_numbers(mut self, l: &DocLayout) -> Self {
+        let number = |block: usize| l.blocks[block].number;
+        let blocks = (self.at.block..l.blocks.len()).filter(|b| l.blocks[*b].len > 0);
+        let parts = self.text.iter().zip(blocks).enumerate();
+        let bare = parts.map(|(i, (part, block))| {
+            let from = if i == 0 { self.at.ch } else { 0 };
+            let cut = number(block).saturating_sub(from);
+            part.chars().skip(cut).collect::<String>()
+        });
+        let bare: Vec<String> = bare.filter(|part| !part.trim().is_empty()).collect();
+        if bare.is_empty() {
+            return self;
+        }
+        let kept = self.before.chars().count();
+        let cut = number(self.at.block).saturating_sub(self.at.ch.saturating_sub(kept));
+        self.before = self.before.chars().skip(cut).collect();
+        self.text = bare;
+        self
     }
 
     /// The words on one line.
@@ -289,8 +311,22 @@ pub fn as_markdown(l: &DocLayout, name: &str, list: &[Highlight]) -> String {
     out
 }
 
-fn push_markdown(out: &mut String, h: &Highlight, page: Option<usize>) {
-    out.push('\n');
+/// `list` as a reply to whoever wrote the text: each passage quoted, and
+/// the note on it below. It ends where the reply goes on.
+pub fn as_reply(list: &[&Highlight]) -> String {
+    let mut out = String::new();
+    for h in list {
+        push_quoted(&mut out, h);
+        out.push('\n');
+        if !h.note.trim().is_empty() {
+            out.push_str(&format!("{}\n\n", h.note.trim()));
+        }
+    }
+    out
+}
+
+/// The words of `h` as a Markdown quotation.
+fn push_quoted(out: &mut String, h: &Highlight) {
     for (i, piece) in h.text.iter().enumerate() {
         if i > 0 {
             out.push_str(">\n");
@@ -299,6 +335,11 @@ fn push_markdown(out: &mut String, h: &Highlight, page: Option<usize>) {
             out.push_str(&format!("> {line}\n"));
         }
     }
+}
+
+fn push_markdown(out: &mut String, h: &Highlight, page: Option<usize>) {
+    out.push('\n');
+    push_quoted(out, h);
     let page = page.map_or(String::new(), |page| format!(", p. {page}"));
     out.push_str(&format!("\n*{}{page}*\n", h.ink.name()));
     if !h.note.trim().is_empty() {
@@ -395,6 +436,44 @@ mod tests {
 
     fn mark(l: &DocLayout, start: TextPos, end: TextPos) -> Highlight {
         Highlight::new(l, start, end, Ink::Yellow).unwrap()
+    }
+
+    #[test]
+    fn the_numbers_of_headings_are_not_the_documents() {
+        let d = doc(vec![
+            para("Peas climb."),
+            heading(1, "Beans", Some("2.1")),
+            para("They stand."),
+        ]);
+        let l = DocLayout::build(&d, 40, &opts());
+        let title = l.blocks.iter().position(|b| b.text == "2.1 Beans").unwrap();
+        // From the paragraph before, over the number, into the title.
+        let over = mark(&l, at(title - 1, 5), at(title, 6)).without_numbers(&l);
+        assert_eq!(over.text, ["climb.", "Bea"]);
+        assert_eq!(over.before, "Peas ");
+        // What stands before the title's words is its number alone.
+        let word = mark(&l, at(title, 4), at(title, 8)).without_numbers(&l);
+        assert_eq!(
+            (word.text, word.before.as_str()),
+            (vec!["Beans".to_string()], "")
+        );
+        let whole = mark(&l, at(title, 0), at(title + 1, 3)).without_numbers(&l);
+        assert_eq!(whole.text, ["Beans", "They"]);
+        // A number alone stays as it is shown.
+        let number = mark(&l, at(title, 0), at(title, 2)).without_numbers(&l);
+        assert_eq!(number.text, ["2.1"]);
+    }
+
+    #[test]
+    fn a_reply_quotes_each_passage_above_its_note() {
+        let l = laid(&["Peas need water.", "Beans need sun."]);
+        let mut first = mark(&l, at(0, 0), at(1, 4));
+        first.note = " Both?\nOr one? ".into();
+        let second = mark(&l, at(1, 6), at(1, 13));
+        assert_eq!(
+            as_reply(&[&first, &second]),
+            "> Peas need water.\n>\n> Beans\n\nBoth?\nOr one?\n\n> need sun\n\n"
+        );
     }
 
     #[test]

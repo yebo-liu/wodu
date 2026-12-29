@@ -167,6 +167,13 @@ pub fn open(path: &Path) -> Result<(PathBuf, Option<String>)> {
     Ok(opened)
 }
 
+/// Whether `document` was made of a conversation in this run.
+pub fn is_conversation(document: &Path) -> bool {
+    let made = |open: &HashMap<PathBuf, PathBuf>| open.values().any(|d| d == document);
+    OPEN.lock()
+        .is_ok_and(|open| open.as_ref().is_some_and(made))
+}
+
 /// The conversation whose id begins with `id`, in any folder: the last written.
 fn by_id(home: &Path, id: &str) -> Option<PathBuf> {
     if id.len() < 4 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {

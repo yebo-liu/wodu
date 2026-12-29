@@ -262,6 +262,7 @@ impl App {
                 });
             }
             LeaderCmd::CopyCitekey => self.copy_citekey(),
+            LeaderCmd::CopyReply => self.copy_reply(),
             LeaderCmd::Settings => self.panel = Some(self.options_panel()),
             LeaderCmd::ToggleTheme => self.toggle(UiToggle::Background),
             LeaderCmd::OpenFile => {
@@ -624,6 +625,9 @@ impl App {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
+        if ext == "docx" {
+            return self.write_reviewed(&path);
+        }
         // Exports read the final text, as `--export` does; JSON keeps everything.
         use crate::document::view::{view, with_notes, ViewMode};
         let final_text = view(&self.tab.source, ViewMode::Final);

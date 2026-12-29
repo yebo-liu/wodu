@@ -84,6 +84,10 @@ const VIM_HELP: &[(&str, &str)] = &[
         "]a selects one: Enter note, zy zr… colour, dd remove   :highlights copies",
     ),
     (
+        "",
+        "Space y h copies them as a reply   :w copy.docx as comments in Word",
+    ),
+    (
         "Fold",
         "zc zo za close/open/toggle   zM zR all   zm zr one level   zt zz zb",
     ),

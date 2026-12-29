@@ -1,7 +1,7 @@
 //! Making, changing and showing the reader's own highlights, and the box a
 //! note is written in.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -321,6 +321,146 @@ impl App {
             Ok(()) => self.message = Some(format!("{what} written to {}", path.display())),
             Err(e) => self.error(format!("E212: Can't open file for writing: {e}")),
         }
+    }
+
+    /// The highlights as the text in front reads them, in its order and
+    /// without the numbers of its headings, which are the reader's; those
+    /// whose text is gone come last, as they were made.
+    fn highlights_as_read(&self) -> Vec<Highlight> {
+        let l = &self.tab.layout;
+        let mut found = Vec::new();
+        let mut gone = Vec::new();
+        for h in &self.tab.highlights {
+            let read = h.find(l).and_then(|(start, end)| {
+                let now = Highlight::new(l, start, end, h.ink)?.without_numbers(l);
+                Some((
+                    start,
+                    Highlight {
+                        text: now.text,
+                        before: now.before,
+                        after: now.after,
+                        ..h.clone()
+                    },
+                ))
+            });
+            match read {
+                Some(read) => found.push(read),
+                None => gone.push(h.clone()),
+            }
+        }
+        found.sort_by_key(|(start, _)| *start);
+        found.into_iter().map(|(_, h)| h).chain(gone).collect()
+    }
+
+    /// `:w copy.docx`: a copy of the Word document with the highlights and
+    /// notes in it, as comments. The document itself is never written.
+    pub(super) fn write_reviewed(&mut self, path: &Path) {
+        use crate::document::{annotate, convert, formats};
+        let source = self.tab.path().to_path_buf();
+        let word = !formats::is_markdown(&source)
+            && !formats::is_plain(&source)
+            && matches!(convert::format(&source), Ok(convert::Format::Docx));
+        if !word {
+            return self.error("Only a .docx document can be written as a .docx".into());
+        }
+        let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if same(path, &source) {
+            let e = "That is the document itself: give the copy another name";
+            return self.error(e.into());
+        }
+        let marks = self.highlights_as_read();
+        if marks.is_empty() {
+            let e = "No highlights to write as comments: select text, then zy, or za for a note";
+            return self.error(e.into());
+        }
+        let author = self.comments.author();
+        let written = std::fs::read(&source)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| annotate::annotate(&bytes, &marks, &author, self.tab.review));
+        let written = match written {
+            Ok(written) => written,
+            Err(e) => return self.error(format!("No copy was written: {e:#}")),
+        };
+        // Written beside and moved into place, never half a file.
+        let beside = path.with_extension(format!("docx.{}", std::process::id()));
+        let kept =
+            std::fs::write(&beside, &written.package).and_then(|_| std::fs::rename(&beside, path));
+        if let Err(e) = kept {
+            let _ = std::fs::remove_file(&beside);
+            return self.error(format!("E212: Can't open file for writing: {e}"));
+        }
+        let comments = match written.comments {
+            1 => "1 comment".to_string(),
+            n => format!("{n} comments"),
+        };
+        let loose = match written.loose {
+            0 => String::new(),
+            1 => "; 1 is at the top: its text was not found".to_string(),
+            n => format!("; {n} are at the top: their text was not found"),
+        };
+        let name = path.display();
+        self.message = Some(format!(
+            "\"{name}\" written with {comments} by {author}{loose}"
+        ));
+    }
+
+    /// The highlights and notes as a reply, each passage quoted, and how
+    /// many they are; else why there is none. In a conversation they are
+    /// those of the last answer on screen: an answer is all that stands
+    /// under the message it answers.
+    pub(super) fn reply(&self) -> Result<(String, usize), String> {
+        let l = &self.tab.layout;
+        let element = |block: usize| l.blocks.get(block).map(|b| b.element);
+        let own = l.anchors.iter().filter(|a| a.kind == AnchorKind::Own);
+        let mut list: Vec<(usize, &Highlight)> = own
+            .filter_map(|a| Some((element(a.start.block)?, l.own.get(a.id)?)))
+            .collect();
+        let all = list.len();
+        if crate::claude::is_conversation(self.tab.path()) {
+            let top = self.tab.reader.top;
+            let bottom = (top + self.text_area.height as usize).min(l.lines.len());
+            let shown = l.lines.get(top..bottom).unwrap_or_default().iter();
+            let last = shown.filter_map(|v| element(v.block?)).max().unwrap_or(0);
+            let turn = l
+                .sections
+                .iter()
+                .rfind(|s| s.level == 1 && s.element <= last);
+            if let Some(turn) = turn {
+                list.retain(|(e, _)| (turn.element..turn.end).contains(e));
+            }
+        }
+        match (list.len(), all) {
+            (0, 0) => Err("No highlights yet: select text, then zy, or za for a note".into()),
+            (0, 1) => Err("No highlights in this answer (1 in another)".into()),
+            (0, n) => Err(format!("No highlights in this answer ({n} in others)")),
+            (n, _) => {
+                let list: Vec<&Highlight> = list.into_iter().map(|(_, h)| h).collect();
+                Ok((highlights::as_reply(&list), n))
+            }
+        }
+    }
+
+    /// `Space y h`: copy that reply, to paste where the answer goes.
+    pub(super) fn copy_reply(&mut self) {
+        let (reply, passages) = match self.reply() {
+            Ok(reply) => reply,
+            Err(none) => return self.message = Some(none),
+        };
+        let what = match passages {
+            1 => "1 passage".to_string(),
+            n => format!("{n} passages"),
+        };
+        let to = match crate::claude::is_conversation(self.tab.path()) {
+            true => ": paste it to Claude",
+            false => "",
+        };
+        self.message = Some(match self.copy(&reply) {
+            Ok(()) => format!("Copied a reply that quotes {what}{to}"),
+            Err(e) => e,
+        });
     }
 
     pub(super) fn draw_note(&self, f: &mut Frame, area: Rect) {

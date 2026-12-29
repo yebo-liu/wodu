@@ -1805,3 +1805,135 @@ fn lines_typed_before_are_above_the_list() {
     s.app.handle_event(Event::Key(up));
     assert_eq!(s.app.cmdline.as_ref().unwrap().edit.text, "set nu");
 }
+
+#[test]
+fn highlights_go_into_a_word_copy_as_comments() {
+    let said = |s: &Screen| s.app.message.clone().unwrap_or_default();
+    let folder = Folder::new("word_copy");
+    let draft = folder.word("draft.docx");
+    let before = std::fs::read(&draft).unwrap();
+    let mut s = Screen::reading(&draft);
+    let copy = folder.0.join("reviewed.docx");
+    s.keys(&format!(":w {}\r", copy.display()));
+    assert!(said(&s).starts_with("No highlights"), "{}", said(&s));
+    assert!(!copy.exists());
+    s.keys("cggvezaWhy so?\x1b\x1b");
+    s.keys(&format!(":w {}\r", copy.display()));
+    assert!(
+        said(&s).contains("written with 1 comment by ") && !said(&s).contains("top"),
+        "{}",
+        said(&s)
+    );
+    let read = crate::document::load_document(&copy, Default::default()).unwrap();
+    let was = crate::document::load_document(&draft, Default::default()).unwrap();
+    assert_eq!(read.comments.len(), was.comments.len() + 1);
+    assert_eq!(read.comments.last().unwrap().text, "Why so?");
+    // Not over a file that is there, and never over the document itself.
+    s.keys(&format!(":w {}\r", copy.display()));
+    assert!(said(&s).contains("E13"), "{}", said(&s));
+
+    s.keys(&format!(":w! {}\r", draft.display()));
+    assert!(said(&s).contains("the document itself"), "{}", said(&s));
+    assert_eq!(std::fs::read(&draft).unwrap(), before);
+    // A heading with its number, which is the reader's and not in the file.
+    let numbered = folder.0.join("numbered.docx");
+    std::fs::copy("tests/fixtures/comprehensive.docx", &numbered).unwrap();
+    let mut s = Screen::reading(&numbered);
+    s.keys("cggjjVzy\x1b");
+    let texts: Vec<_> = s.app.tab.highlights.iter().map(|h| &h.text).collect();
+    assert_eq!(texts, [&["1 Text Formatting"]]);
+    s.keys(&format!(":w! {}\r", copy.display()));
+    assert!(
+        said(&s).contains("written with 1 comment by ") && !said(&s).contains("top"),
+        "{}",
+        said(&s)
+    );
+    // Only a Word document has such a copy.
+    let mut s = Screen::reading(&folder.note("peas.md", "Peas"));
+    s.keys(&format!(":w {}\r", folder.0.join("peas.docx").display()));
+    assert!(said(&s).starts_with("Only a .docx"), "{}", said(&s));
+}
+
+#[test]
+fn highlights_are_a_reply_to_the_answer_in_front() {
+    use serde_json::json;
+    let user = |text: &str| {
+        json!({"type": "user", "timestamp": "2026-12-19T05:09:00.000Z", "cwd": "/work",
+               "message": {"role": "user", "content": text}})
+    };
+    let says = |text: &str| {
+        json!({"type": "assistant", "timestamp": "2026-12-19T05:12:00.000Z",
+               "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
+    };
+    let filler = "Water them.\n\n".repeat(30);
+    let said = [
+        user("Which peas?"),
+        says(&format!("Sugar peas climb.\n\n{filler}")),
+        user("And beans?"),
+        says("Runner beans climb too.\n\nBroad beans stand."),
+    ];
+    let folder = Folder::new("reply");
+    let kept = folder.0.join("0a1b2c3d-reply.jsonl");
+    let lines: String = said.iter().map(|v| format!("{v}\n")).collect();
+    std::fs::write(&kept, lines).unwrap();
+    let (document, _) = crate::claude::open(&kept).unwrap();
+    let mut s = Screen::reading(&document);
+    assert_eq!(
+        s.app.reply().unwrap_err(),
+        "No highlights yet: select text, then zy, or za for a note"
+    );
+    // Select `words` and type `keys`.
+    let mark = |s: &mut Screen, words: &str, keys: &str| {
+        let l = &s.app.tab.layout;
+        let block = l.blocks.iter().position(|b| b.text.contains(words));
+        let block = block.unwrap();
+        let ch = l.blocks[block].text.find(words).unwrap();
+        let at = |ch| l.screen_pos(crate::layout::TextPos { block, ch });
+        let (from, to) = (at(ch), at(ch + words.len() - 1));
+        s.app.tab.reader.mode = crate::reader::Mode::Visual {
+            kind: crate::vim::VisualKind::Char,
+            anchor: from,
+        };
+        s.app.tab.reader.cursor = to;
+        s.keys(keys);
+    };
+    s.keys("gg");
+    mark(&mut s, "Sugar peas", "zaWhich sort?\rAnd how high?\x1b");
+    assert_eq!(
+        s.app.reply().unwrap(),
+        (
+            "> Sugar peas\n\nWhich sort?\nAnd how high?\n\n".to_string(),
+            1
+        )
+    );
+    // At the newest answer, the one before it is not answered again.
+    s.keys("G");
+    assert_eq!(
+        s.app.reply().unwrap_err(),
+        "No highlights in this answer (1 in another)"
+    );
+    mark(&mut s, "Broad beans stand.", "zy");
+    mark(&mut s, "Runner beans", "zy");
+    assert_eq!(
+        s.app.reply().unwrap(),
+        ("> Runner beans\n\n> Broad beans stand.\n\n".to_string(), 2)
+    );
+    s.keys(" yh");
+    let copied = s.app.message.clone().unwrap_or_default();
+    assert_eq!(
+        copied,
+        "Copied a reply that quotes 2 passages: paste it to Claude"
+    );
+    // Any other document is answered whole.
+    let mut s =
+        Screen::reading(&folder.note("peas.md", "# Peas\n\nPeas climb.\n\n# Beans\n\nBeans too."));
+    mark(&mut s, "Peas climb.", "zy");
+    mark(&mut s, "Beans too.", "zaAll of them?\x1b");
+    assert_eq!(
+        s.app.reply().unwrap(),
+        (
+            "> Peas climb.\n\n> Beans too.\n\nAll of them?\n\n".to_string(),
+            2
+        )
+    );
+}

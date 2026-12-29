@@ -95,6 +95,11 @@ const LINES: &[(&str, &str, &str)] = &[
         "export convert",
     ),
     (
+        "w ",
+        "Save a Word copy (.docx) with your highlights and notes as comments",
+        "write export review annotate reply answer",
+    ),
+    (
         "highlights",
         "Copy your highlights and notes as Markdown",
         "export annotations comments",

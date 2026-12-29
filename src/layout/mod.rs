@@ -113,6 +113,9 @@ pub struct Block {
     pub source: Option<String>,
     /// Inside a closed fold: `lines` is empty, at the closed heading's first line.
     pub hidden: bool,
+    /// How many of its first characters are the reader's and not the
+    /// document's: the number of a heading, with the blank after it.
+    pub number: usize,
 }
 
 // `level`, `element` and `block` are for folds and the sidebar (later parts).

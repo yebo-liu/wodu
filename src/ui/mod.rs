@@ -153,6 +153,8 @@ pub struct App {
     /// Where documents were looked for before `Ctrl-t` turned to conversations.
     documents: Scope,
     library: crate::config::LibraryConfig,
+    /// What `:w copy.docx` writes.
+    comments: crate::config::CommentsConfig,
     parser: VimParser,
     keymap: Keymap,
     custom: HashMap<KeyBinding, Action>,
@@ -241,6 +243,7 @@ impl App {
             last_scope: Scope::Library,
             documents: Scope::Library,
             library: config.library.clone(),
+            comments: config.comments.clone(),
             parser: VimParser::default(),
             keymap: config.build_keymap(),
             custom: config.custom_bindings(),

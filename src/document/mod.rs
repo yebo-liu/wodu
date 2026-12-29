@@ -5,6 +5,7 @@
 //!
 //! During refactoring: Incrementally extracting modules
 
+pub mod annotate;
 pub(crate) mod cleanup;
 pub mod convert;
 pub mod formats;

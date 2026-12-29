@@ -93,15 +93,7 @@ const MAIN_DOCUMENT: &str = "word/document.xml";
 /// Rewrite `word/document.xml` (see the module docs) and read the note bodies.
 pub fn prepare(package: &[u8]) -> anyhow::Result<Prepared> {
     let mut archive = ZipArchive::new(Cursor::new(package)).context("not a zip package")?;
-    // The main part is wherever the package relationship says, as docx-rs
-    // finds it; nearly always word/document.xml.
-    let document_path = read_entry(&mut archive, "_rels/.rels")?
-        .and_then(|rels| {
-            relationship_targets(&String::from_utf8_lossy(&rels), "/officeDocument", "")
-                .into_iter()
-                .next()
-        })
-        .unwrap_or_else(|| MAIN_DOCUMENT.to_string());
+    let document_path = main_part(&mut archive)?;
     let document = read_entry(&mut archive, &document_path)?
         .ok_or_else(|| anyhow!("the package has no {document_path}"))?;
 
@@ -142,8 +134,20 @@ pub fn prepare(package: &[u8]) -> anyhow::Result<Prepared> {
     Ok(prepared)
 }
 
+/// Where the package keeps the document: wherever its relationship says, as
+/// docx-rs finds it; nearly always word/document.xml.
+pub(crate) fn main_part(archive: &mut ZipArchive<Cursor<&[u8]>>) -> anyhow::Result<String> {
+    Ok(read_entry(archive, "_rels/.rels")?
+        .and_then(|rels| {
+            relationship_targets(&String::from_utf8_lossy(&rels), "/officeDocument", "")
+                .into_iter()
+                .next()
+        })
+        .unwrap_or_else(|| MAIN_DOCUMENT.to_string()))
+}
+
 /// An entry's bytes, `None` when the package has no such entry.
-fn read_entry(
+pub(crate) fn read_entry(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
     name: &str,
 ) -> anyhow::Result<Option<Vec<u8>>> {
@@ -185,7 +189,7 @@ fn rebuild(
 
 /// Targets of the relationships whose type ends with `type_suffix`, as
 /// package paths (relative targets resolved against `base_dir`).
-fn relationship_targets(rels: &str, type_suffix: &str, base_dir: &str) -> Vec<String> {
+pub(crate) fn relationship_targets(rels: &str, type_suffix: &str, base_dir: &str) -> Vec<String> {
     let mut reader = Reader::from_str(rels);
     let mut targets = Vec::new();
     loop {
@@ -349,7 +353,7 @@ fn rewrite_at(
 }
 
 /// Whether the `w:sdt` at `start` holds the table of contents Word makes.
-fn is_contents_table(xml: &str, start: usize, name: &str) -> bool {
+pub(crate) fn is_contents_table(xml: &str, start: usize, name: &str) -> bool {
     if name != "w:sdt" {
         return false;
     }
@@ -632,7 +636,7 @@ fn is_space(b: u8) -> bool {
 }
 
 /// The name of the tag at `start` (a `<`) and whether it is a closing tag.
-fn tag_name(xml: &str, start: usize) -> Option<(bool, &str)> {
+pub(crate) fn tag_name(xml: &str, start: usize) -> Option<(bool, &str)> {
     let bytes = xml.as_bytes();
     let mut i = start + 1;
     let closing = bytes.get(i) == Some(&b'/');
@@ -650,7 +654,7 @@ fn tag_name(xml: &str, start: usize) -> Option<(bool, &str)> {
 }
 
 /// The position just after the `>` that ends the tag at `start`.
-fn tag_end(xml: &str, start: usize) -> Option<usize> {
+pub(crate) fn tag_end(xml: &str, start: usize) -> Option<usize> {
     let mut quote = None;
     for (i, b) in xml.as_bytes()[start..].iter().enumerate() {
         match (quote, *b) {
@@ -664,7 +668,7 @@ fn tag_end(xml: &str, start: usize) -> Option<usize> {
 }
 
 /// The start of the first opening tag called `name` in `xml`.
-fn find_tag(xml: &str, name: &str) -> Option<usize> {
+pub(crate) fn find_tag(xml: &str, name: &str) -> Option<usize> {
     let needle = format!("<{name}");
     let mut from = 0;
     while let Some(offset) = xml[from..].find(&needle) {
@@ -678,7 +682,7 @@ fn find_tag(xml: &str, name: &str) -> Option<usize> {
 }
 
 /// The value of attribute `name` in the start tag `tag`, as written.
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let b = tag.as_bytes();
     let mut k = 1;
     while k < b.len() && !is_space(b[k]) && b[k] != b'>' && b[k] != b'/' {

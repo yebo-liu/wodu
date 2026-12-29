@@ -325,6 +325,11 @@ mod tests {
             ("/all folds", "Close all folds"),
             ("highlight yel", "Selected highlight: yellow"),
             ("save a copy", "Save a copy as Markdown, text, CSV or JSON"),
+            (
+                "word comments",
+                "Save a Word copy (.docx) with your highlights and notes as comments",
+            ),
+            ("reply", "Copy: Highlights and notes, as a reply"),
             ("fold all headings", "Outline: fold all headings"),
         ] {
             assert_eq!(first(&mut p, text), what, "{text}");

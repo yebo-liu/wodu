@@ -190,6 +190,8 @@ pub enum LeaderCmd {
     OpenFile,
     /// `Space y y`: the Better BibTeX citekey of the cited work.
     CopyCitekey,
+    /// `Space y h`: the highlights and notes as a reply.
+    CopyReply,
     /// `Space p`: every option and its value.
     Settings,
     /// `Space r t`: light or dark background.

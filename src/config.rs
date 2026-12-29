@@ -47,6 +47,64 @@ pub struct Config {
     pub display: DisplayConfig,
     #[serde(default, skip_serializing_if = "LibraryConfig::is_empty")]
     pub library: LibraryConfig,
+    #[serde(default, skip_serializing_if = "CommentsConfig::is_empty")]
+    pub comments: CommentsConfig,
+}
+
+/// [comments]: what `:w copy.docx` writes into the copy.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CommentsConfig {
+    /// author = "Ada Lovelace": the name on your comments. Not set: your
+    /// name on this computer.
+    #[serde(default)]
+    pub author: Option<String>,
+}
+
+impl CommentsConfig {
+    fn is_empty(&self) -> bool {
+        self.author.is_none()
+    }
+
+    /// The name comments are written under.
+    pub fn author(&self) -> String {
+        let set = self
+            .author
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty());
+        set.map_or_else(own_name, String::from)
+    }
+}
+
+/// The name of whoever is logged in: the full one where the system tells
+/// it, else the one they log in with.
+fn own_name() -> String {
+    let login = ["USER", "LOGNAME", "USERNAME"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok())
+        .filter(|name| !name.is_empty());
+    let full = full_name(login.as_deref());
+    full.or(login).unwrap_or_else(|| "Reader".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn full_name(_login: Option<&str>) -> Option<String> {
+    let out = std::process::Command::new("id").arg("-F").output().ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !name.is_empty()).then_some(name)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn full_name(login: Option<&str>) -> Option<String> {
+    let users = std::fs::read_to_string("/etc/passwd").ok()?;
+    let line = users.lines().find(|l| l.split(':').next() == login)?;
+    let name = line.split(':').nth(4)?.split(',').next()?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+#[cfg(not(unix))]
+fn full_name(_login: Option<&str>) -> Option<String> {
+    None
 }
 
 /// [library]: where `Space f f` looks for files.

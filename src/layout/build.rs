@@ -342,6 +342,7 @@ impl Builder<'_> {
             equation: matches!(kind, BlockKind::Equation),
             source: None,
             hidden: false,
+            number: 0,
         });
         self.out.blocks.len() - 1
     }
@@ -436,6 +437,7 @@ impl Builder<'_> {
         };
         let line = self.out.lines.len();
         let block = self.begin_block(index, BlockKind::Heading(level), title.clone(), true);
+        self.out.blocks[block].number = number.map_or(0, |n| n.chars().count() + 1);
         // A comment on the heading covers the whole title.
         let mut style = style;
         if !comments.is_empty() {

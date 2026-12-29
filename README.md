@@ -18,7 +18,8 @@
 - **Citations lead somewhere.** `Enter` on a citation shows the full reference, `gd` finds it in the reference list, and `gz` shows the work in your own Zotero library. Citations typed as plain text work too, and those missing from the reference list are found for you.
 - **Notes read as they do in Obsidian.** Properties, callouts, checkboxes, `[[links]]`, coloured code and `[@citekeys]`.
 - **The next document is a few letters away.** `Space f f` finds any file in your folders, the ones you use most first. Documents open in tabs, and wodu remembers your place in each.
-- **It stays out of the way.** No cursor while reading, nothing that moves by itself, nothing fetched from the web. It only reads: your files are never changed.
+- **It answers back.** Your highlights and notes go to your co-authors as comments in a copy of the Word document, and to Claude as a reply that quotes each passage.
+- **It stays out of the way.** No cursor while reading, nothing that moves by itself, nothing fetched from the web, and no file of yours is ever changed.
 
 ## Install
 
@@ -176,8 +177,12 @@ Select text with `v`, `V` or the mouse, then press `zy` to highlight it, or `za`
 | `]a` `[a`, or `f` and its letter | Select the next / previous highlight (or comment). Then `Enter` opens its note, a colour's keys change the colour, `y` copies the text, `yy` the note, `dd` removes it (twice when it has a note) |
 | `R`, `Space f a` | See them in the review sidebar, or in a list |
 | `:highlights`, `:highlights review.md` | Copy all of them as Markdown under the document's headings, or save them in a file |
+| `:w reviewed.docx` | In a Word document: save a copy in which each highlight is a comment on its words, with your note, under your name |
+| `Space y h` | Copy them as a reply that quotes each passage above its note. In a conversation with Claude Code they are those on the answer in front of you |
 
 A highlight with a note is underlined. They are kept in `highlights.json`, beside wodu's settings, on this computer only. When the document is edited, wodu finds each one again by its words and the text around them; one whose text is gone is not shown, but stays in `:highlights`.
+
+The copy for Word is the document as it is, with your comments added to those it has: before it is written, wodu checks that no character of the text differs, and it never writes over the document itself. A highlight without a note is a comment that says "Highlighted". One in a text box or an equation, where Word takes no comment, stands at the top of the document with its words quoted, and one that runs into an equation is marked as far as its words go. The name on the comments is yours on this computer, or `author` under `[comments]` in the settings.
 
 ## Find and switch
 
@@ -302,7 +307,7 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space m` | Marks |
 | `Space f` + key | Files: `f` in the library, `b` in this folder, `s` `S` search inside them, `i` conversations with Claude Code. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `v` changes, comments and notes together, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` `v` sidebar on changes, comments, or both with the notes, `t` light or dark theme |
-| `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
+| `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document, `h` your highlights and notes as a reply |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `e` equations as LaTeX, `m` Mermaid diagrams drawn, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
@@ -357,6 +362,7 @@ Footnotes and endnotes appear as superscript numbers and are listed at the end o
 | `:foldclose`, `:foldopen` (`!` for every level) | Like `zc` / `zo` |
 | `:highlights`, `:highlights review.md` | Copy your highlights and notes as Markdown, or save them in a file (`!` overwrites) |
 | `:w notes.md` | Export the document (final text): `.md`, `.txt`, `.json`, `.csv` or `.ansi` by extension (`:w!` overwrites) |
+| `:w reviewed.docx` | In a Word document: a copy with your highlights and notes as comments |
 | `:%y`, `:y` | Copy the document, copy the cursor line |
 | `:e paper.docx` | Open a file in a tab |
 | `:toc`, `:help`, `:q`, `:qa` | Outline, help, close the tab, quit |
@@ -399,6 +405,9 @@ diagrams = true         # Mermaid diagrams drawn, not as code (:set diagrams, Sp
 folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder wodu started in
 ignore = []             # names of folders and files it leaves out
 txt = false             # list plain text files without being asked for .txt
+
+[comments]
+author = "Ada Lovelace" # the name on the comments of :w reviewed.docx (default: yours on this computer)
 ```
 
 wodu remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands. It finds them again by their text, so they stay in place when you edit the document elsewhere.

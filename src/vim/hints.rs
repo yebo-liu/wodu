@@ -224,6 +224,7 @@ const LEADER_READ: &[Hint] = &[
 const LEADER_YANK: &[Hint] = &[
     h("y", "Citekey"),
     h("r", "Citation's references"),
+    h("h", "Highlights and notes, as a reply"),
     h("d", "Whole document"),
 ];
 

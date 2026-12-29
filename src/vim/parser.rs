@@ -645,6 +645,7 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
 
         (Some('y'), 'y') => run(L::CopyCitekey),
         (Some('y'), 'r') => run(L::CopyReference),
+        (Some('y'), 'h') => run(L::CopyReply),
         (Some('y'), 'd') => Cmd(Command::CopyDocument),
 
         (Some('w'), 'w') => Cmd(Command::Window(WindowCmd::Next)),
@@ -1196,6 +1197,7 @@ mod tests {
         assert_eq!(n(" rt"), lead(LeaderCmd::ToggleTheme));
         assert_eq!(n(" yy"), lead(LeaderCmd::CopyCitekey));
         assert_eq!(n(" yr"), lead(LeaderCmd::CopyReference));
+        assert_eq!(n(" yh"), lead(LeaderCmd::CopyReply));
         assert_eq!(n(" o"), lead(LeaderCmd::OpenFile));
         assert_eq!(n(" q"), cmd(Command::Quit));
         assert_eq!(n(" p"), lead(LeaderCmd::Settings));
