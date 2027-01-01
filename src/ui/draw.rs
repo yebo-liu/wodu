@@ -331,14 +331,10 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         .map(|h| format!("  §{}", h.title))
         .unwrap_or_default();
     let total = l.lines.len().max(1);
-    // Reading in normal mode: where the screen is. With a cursor: its line.
+    // Reading in normal mode: the page the screen is on. With a cursor: its line.
     let right = if app.vim && app.tab.reader.mode == Mode::Normal {
-        let top = app.display_top();
-        let shown = (top + app.text_area.height as usize).min(total);
-        match l.page_of(top) {
-            Some((page, pages)) => format!("{}  p. {page}/{pages} ", app.pending),
-            None => format!("{}  {}% ", app.pending, shown * 100 / total),
-        }
+        let (page, pages) = app.tab.reader.page_at(l, app.display_top());
+        format!("{}  p. {page}/{pages} ", app.pending)
     } else {
         format!(
             "{}  {}/{}  {}% ",

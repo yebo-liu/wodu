@@ -247,7 +247,7 @@ There is no cursor while reading: the page scrolls.
 | Keys | Action |
 |------|--------|
 | `j` `k`, arrows | Scroll a line |
-| `h` `l` | Previous / next page: Word's pages when the file records them, else a screen |
+| `h` `l` | Previous / next page: Word's pages when the file records them, else a screen. The status bar says which one you are on, as `p. 3/12` |
 | `Ctrl-d` `Ctrl-u`, `Ctrl-f` `Ctrl-b` | Half a screen, a screen |
 | `gg` `G` | Start, end |
 | `{` `}` | Bring the previous / next paragraph to the top |

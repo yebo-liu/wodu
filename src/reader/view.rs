@@ -194,6 +194,27 @@ impl ReaderState {
         self.selection = Some(Selection { target, at });
     }
 
+    /// The lines `h` / `l` move by where the document records no pages: a
+    /// screen less two lines, which stay in sight.
+    fn screen_step(&self) -> usize {
+        (self.height as usize).saturating_sub(2).max(1)
+    }
+
+    /// The page the screen with `top` as its first line is on, and how many
+    /// there are, both from 1: Word's pages when the document records them,
+    /// else screens as `h` / `l` turn them. Screens are counted back from
+    /// the end, so the pages left are the times `l` takes to reach it, and
+    /// each `l` adds one wherever the screen was scrolled to.
+    pub fn page_at(&self, l: &DocLayout, top: usize) -> (usize, usize) {
+        if let Some(page) = l.page_of(top) {
+            return page;
+        }
+        let step = self.screen_step();
+        let full = l.lines.len().saturating_sub(self.height as usize);
+        let pages = full.div_ceil(step) + 1;
+        (pages - (full - top.min(full)).div_ceil(step), pages)
+    }
+
     /// `h` / `l`: one page back or forward: Word's pages when the document
     /// records them, else one screen less two lines.
     fn page(&mut self, l: &DocLayout, forward: bool, count: Option<usize>) -> Outcome {
@@ -215,7 +236,7 @@ impl ReaderState {
             };
             starts.get(target).copied().unwrap_or(full).min(full)
         } else {
-            let step = h.saturating_sub(2).max(1) * n;
+            let step = self.screen_step() * n;
             if forward {
                 (self.top + step).min(full)
             } else {

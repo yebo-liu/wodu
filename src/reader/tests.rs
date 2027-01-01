@@ -1206,6 +1206,52 @@ fn pages_are_a_screen_less_two_lines() {
 }
 
 #[test]
+fn screens_are_numbered_as_pages_where_the_document_has_none() {
+    let (l, mut r) = reading(
+        doc((0..50).map(|i| para(&format!("p{i}"))).collect()),
+        40,
+        10,
+    );
+    let turn = |r: &mut ReaderState, forward| {
+        r.apply(
+            &l,
+            Command::Page {
+                forward,
+                count: None,
+            },
+        );
+        r.page_at(&l, r.top)
+    };
+    let pages = (l.lines.len() - 10).div_ceil(8) + 1;
+    assert!(pages > 4, "{pages}");
+    assert_eq!(r.page_at(&l, r.top), (1, pages));
+    // Each `l` is one page on, and the last page is the end.
+    for page in 2..=pages {
+        assert_eq!(turn(&mut r, true), (page, pages));
+    }
+    assert_eq!(r.top, l.lines.len() - 10);
+    assert_eq!(turn(&mut r, true), (pages, pages));
+    // Each `h` is one page back, from the end too, where the screens are
+    // not those met on the way down.
+    for page in (1..pages).rev() {
+        assert_eq!(turn(&mut r, false), (page, pages));
+    }
+    assert_eq!(r.top, 0);
+    // So it is after scrolling by lines, on to the end.
+    r.apply(&l, sc(Scroll::LineDown, Some(3)));
+    let (page, _) = r.page_at(&l, r.top);
+    assert_eq!(turn(&mut r, false), (1, pages));
+    r.apply(&l, sc(Scroll::LineDown, Some(3)));
+    for page in page + 1..=pages {
+        assert_eq!(turn(&mut r, true), (page, pages));
+    }
+    assert_eq!(r.top, l.lines.len() - 10);
+    // A document that fits the screen is one page.
+    let (short, r) = reading(doc(vec![para("a")]), 40, 10);
+    assert_eq!(r.page_at(&short, 0), (1, 1));
+}
+
+#[test]
 fn review_jumps_select_and_esc_clears() {
     let (l, mut r) = reading(commented_doc(20, 12), 40, 10);
     r.apply(&l, comment_jump(true));

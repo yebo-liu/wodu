@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The page you are on, in every document**: the status bar says `p. 3/12` in Markdown and text files and in conversations too, where it said `24%`. There a page is a screen, as `h` and `l` turn them, so each `l` adds one. A Word file keeps Word's own pages.
 - **Bold lines that Claude writes as titles are headings** in its conversations: they are in the outline, fold, and `]s` stops at them.
 - **A calmer look.** Headings, links and citations share one accent colour, and the rest is told apart by weight, space and shades of the terminal's own text and background colours: main headings have a thin rule or air above them, lesser ones stand on their text, and the `■ ▶ ◦` marks before headings are gone. Bullets, captions, table rules and borders step back; code stands on a soft panel. Terminals without 24-bit colour get fixed shades.
 - **The status bar** is one quiet line, with the mode's name in colour, and the scrollbar a thin mark.
